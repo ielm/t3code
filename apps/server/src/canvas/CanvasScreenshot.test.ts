@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import {
   CanvasError,
   type CanvasManifest,
@@ -22,6 +22,7 @@ import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { HtmlRenderBrowserError } from "../htmlRender/headlessChrome.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
+import * as CanvasFunctions from "./CanvasFunctions.ts";
 import * as CanvasHttp from "./CanvasHttp.ts";
 import * as CanvasLibrary from "./CanvasLibrary.ts";
 import * as CanvasScreenshot from "./CanvasScreenshot.ts";
@@ -54,10 +55,15 @@ const PAGE = [
   '<script src="./parts/app.js?v=1"></script>',
   "<script src=parts/missing.js></script>",
   '<script src="https://cdn.example.test/chart.js"></script>',
-  "</head><body><main></main><script>",
-  "canvas.ready.then(function () {",
-  '  console.error("state " + JSON.stringify(canvas.state.count) + " " + window.fromPart + " " + innerWidth + "x" + innerHeight);',
-  "});",
+  '</head><body><main></main><form id="form"></form><script type="module">',
+  'import { doubled } from "./parts/math.js";',
+  'let form = "no submit event";',
+  'document.getElementById("form").addEventListener("submit", () => { form = "submitted"; });',
+  'document.getElementById("form").requestSubmit();',
+  "await canvas.ready;",
+  'const refreshed = await canvas.call("refresh", { n: 4 });',
+  'const stamped = await canvas.call("stamp").catch((error) => error.reason);',
+  'console.error("state " + doubled(canvas.state.count) + " " + window.fromPart + " " + JSON.stringify(refreshed) + " " + stamped + " " + form + " " + innerWidth + "x" + innerHeight);',
   "</script></body></html>",
 ].join("");
 
@@ -72,7 +78,8 @@ const readHarness = (html: string) => {
     script: host[2]!,
     encodedConfig: host[1]!,
     config: JSON.parse(decodeBase64(host[1]!)) as {
-      readonly document: string;
+      readonly entry: string;
+      readonly call: string;
       readonly init: unknown;
       readonly theme: { readonly params: { readonly theme: string } };
     },
@@ -102,6 +109,8 @@ const setup = Effect.fn("setup")(function* (
   const files = {
     "parts/app.js": APP_JS,
     "parts/style.css": STYLE_CSS,
+    "parts/math.js": 'import { two } from "./two.js";\nexport const doubled = (n) => n * two;',
+    "parts/two.js": "export const two = 2;",
     ...(options.files ?? { "index.html": PAGE }),
   };
   for (const [file, content] of Object.entries(files)) {
@@ -158,6 +167,15 @@ const setup = Effect.fn("setup")(function* (
       recentEvents: unused,
     }),
   );
+  const canvasFunctions = Layer.succeed(
+    CanvasFunctions.CanvasFunctions,
+    CanvasFunctions.CanvasFunctions.of({
+      call: (input) =>
+        input.function === "refresh" && !input.gesture
+          ? Effect.succeed({ refreshed: input.args })
+          : Effect.fail(new CanvasError({ reason: "function-needs-gesture", canvas: input.name })),
+    }),
+  );
   return yield* Effect.service(CanvasScreenshot.CanvasScreenshot).pipe(
     Effect.provide(
       CanvasScreenshot.layer.pipe(
@@ -166,6 +184,7 @@ const setup = Effect.fn("setup")(function* (
             CanvasHttp.layer.pipe(Layer.provide(dependencies)),
             dependencies,
             canvasService,
+            canvasFunctions,
             htmlRender,
           ),
         ),
@@ -175,10 +194,10 @@ const setup = Effect.fn("setup")(function* (
 });
 
 describe("CanvasScreenshot", () => {
-  it("builds a harness that answers the page's ready with init and the theme", () => {
-    const document = "<!doctype html><style>main{height:100vh}</style><img src='/tmp/shot.png'>";
+  it("builds a harness that plays the panel for the page", async () => {
     const harness = CanvasScreenshot.canvasScreenshotHarness({
-      document,
+      entryUrl: "http://t3-page.localhost/api/canvas/token/index.html",
+      folderSource: "http://t3-page.localhost/api/canvas/token/",
       snapshot,
       appearance: "light",
     });
@@ -186,10 +205,9 @@ describe("CanvasScreenshot", () => {
     expect(harness).not.toContain("100vh");
     expect(harness).not.toContain("/tmp/shot.png");
     expect(harness).toContain(`html{height:${CanvasScreenshot.CANVAS_SCREENSHOT_HEIGHT}px;`);
-    expect(harness).toContain('<iframe id="canvas" sandbox="allow-scripts"');
-    // The frame's first document is `srcdoc`, which no fetch loads; any navigation after it is one.
-    const framePolicy = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">`;
-    expect(harness).toContain(framePolicy);
+    expect(harness).toContain('<iframe id="canvas" sandbox="allow-scripts allow-forms"');
+    const framePolicy = `<meta http-equiv="Content-Security-Policy" content="frame-src http://t3-page.localhost/api/canvas/token/">`;
+    expect(harness.indexOf(framePolicy)).toBeGreaterThan(-1);
     expect(harness.indexOf(framePolicy)).toBeLessThan(harness.indexOf("<iframe"));
 
     const { script, encodedConfig, config } = readHarness(harness);
@@ -207,16 +225,18 @@ describe("CanvasScreenshot", () => {
 
     const posted: Array<unknown> = [];
     const logged: Array<readonly [string, string]> = [];
+    const fetched: Array<string> = [];
     const listeners: Array<(event: { source: unknown; data: unknown }) => void> = [];
     const frame = {
-      srcdoc: "",
+      src: "",
       contentWindow: { postMessage: (message: unknown) => void posted.push(message) },
     };
-    new Function("window", "document", "console", script)(
-      {
-        addEventListener: (_type: string, listener: (typeof listeners)[number]) =>
-          void listeners.push(listener),
-      },
+    const page = {
+      addEventListener: (_type: string, listener: (typeof listeners)[number]) =>
+        void listeners.push(listener),
+    };
+    new Function("window", "document", "console", "fetch", "setTimeout", script)(
+      page,
       {
         getElementById: (id: string) =>
           id === "canvas" ? frame : { getAttribute: () => encodedConfig },
@@ -225,11 +245,16 @@ describe("CanvasScreenshot", () => {
         error: (text: string) => void logged.push(["error", text]),
         warn: (text: string) => void logged.push(["warning", text]),
       },
+      (url: string) => {
+        fetched.push(url);
+        return Promise.resolve({ json: () => Promise.resolve({ ok: true, value: 7 }) });
+      },
+      () => undefined,
     );
     const send = (source: unknown, data: unknown) => {
       for (const listener of listeners) listener({ source, data });
     };
-    expect(frame.srcdoc).toBe(document);
+    expect(frame.src).toBe(config.entry);
 
     send({}, { t3canvas: 1, type: "ready" });
     send(frame.contentWindow, { t3canvas: 2, type: "ready" });
@@ -248,24 +273,42 @@ describe("CanvasScreenshot", () => {
       ["error", "boom"],
       ["warning", "slow down"],
     ]);
+
+    send(frame.contentWindow, {
+      t3canvas: 1,
+      type: "call",
+      id: "c1",
+      function: "refresh",
+      args: { n: 1 },
+    });
+    await vi.waitFor(() => expect(posted).toHaveLength(3));
+    expect(fetched).toEqual([
+      `${config.call}?request=${encodeURIComponent('{"function":"refresh","args":{"n":1}}')}`,
+    ]);
+    expect(posted[2]).toEqual({ t3canvas: 1, type: "callResult", id: "c1", ok: true, value: 7 });
   });
 
-  it.effect("renders the served entry page with its folder files inlined", () =>
+  it.effect("serves the page its folder, its read functions and nothing else", () =>
     Effect.gen(function* () {
       const previews: Array<Parameters<HtmlRender.HtmlRender["Service"]["preview"]>[0]> = [];
       const screenshot = yield* setup(
         fakePreview((input) =>
           Effect.sync(() => {
             previews.push(input);
+            const entry = "html" in input ? readHarness(input.html).config.entry : "";
             return {
               png: "cG5n",
               width: 500,
               contentHeight: 900,
               capturedHeight: 900,
-              consoleMessages: [{ level: "error", text: "boom" }],
+              consoleMessages: [{ level: "error", text: `404 ${entry} boom` }],
             };
           }),
         ),
+        {
+          manifest: { title: "Board", entry: "parts/view.html" },
+          files: { "parts/view.html": "<!doctype html><title>View</title>" },
+        },
       );
 
       expect(
@@ -275,77 +318,53 @@ describe("CanvasScreenshot", () => {
         data: "cG5n",
         width: 500,
         height: 900,
-        consoleMessages: [{ level: "error", text: "boom" }],
+        // The folder's address, token included, is not repeated to the agent.
+        consoleMessages: [{ level: "error", text: "404 ./parts/view.html boom" }],
       });
 
-      expect(previews).toHaveLength(1);
       const [preview] = previews;
-      expect(preview).toMatchObject({ width: 500, appearance: "light" });
-      const html = preview !== undefined && "html" in preview ? preview.html : "";
-      expect(html).not.toContain("100vh");
-      const { config } = readHarness(html);
-      expect(config.init).toEqual(CanvasScreenshot.canvasInitMessage(snapshot));
-      expect(config.theme.params.theme).toBe("light");
-
-      const page = config.document;
-      const base64 = (text: string) => Buffer.from(text).toString("base64");
-      expect(page).toContain('<style id="t3-canvas-kit">');
-      expect(page).toContain('Object.defineProperty(window, "canvas"');
-      expect(page).toContain(
-        `<script src="data:text/javascript;charset=utf-8;base64,${base64(APP_JS)}"></script>`,
+      expect(preview).toMatchObject({
+        width: 500,
+        appearance: "light",
+        settleExpression: "window.t3CanvasSettled",
+      });
+      const { config } = readHarness(
+        preview !== undefined && "html" in preview ? preview.html : "",
       );
-      expect(page).toContain(
-        `<link rel="stylesheet" href="data:text/css;charset=utf-8;base64,${base64(STYLE_CSS)}">`,
+      expect(config.entry).toMatch(
+        /^http:\/\/t3-page\.localhost\/api\/canvas\/[^/]+\/parts\/view\.html$/,
       );
-      expect(page).toContain("<script src=parts/missing.js></script>");
-      expect(page).toContain('<script src="https://cdn.example.test/chart.js"></script>');
-      expect(page).toContain("<style>main{min-height:100vh}</style>");
+      const folder = config.entry.slice(0, -"parts/view.html".length);
+      const serve = preview?.serve ?? (() => Effect.succeed(null));
+      const text = (resource: { readonly body: Uint8Array } | null) =>
+        resource === null ? null : new TextDecoder().decode(resource.body);
 
-      // The panel's policy, with the folder's files now arriving as data URLs.
-      const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(page);
-      expect(policy?.[1]).toBe(
-        "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob: data:; font-src data: data:; media-src data: blob: data:; connect-src data:; worker-src blob:; frame-src 'none'; webrtc 'block'; object-src 'none'; base-uri 'none'; form-action 'none'",
+      const entry = yield* serve(new URL(config.entry));
+      expect(entry?.status).toBe(200);
+      expect(text(entry)).toContain('Object.defineProperty(window, "canvas"');
+      expect(entry?.headers["content-security-policy"]).toContain(
+        `script-src 'unsafe-inline' ${folder}`,
       );
-      expect(policy?.index).toBeLessThan(page.indexOf('<style id="t3-theme">'));
-      expect(policy?.index).toBeLessThan(page.indexOf("<script"));
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
+      expect(text(yield* serve(new URL(`${folder}parts/app.js`)))).toBe(APP_JS);
+      expect((yield* serve(new URL(`${folder}parts/missing.js`)))?.status).toBe(404);
+      expect((yield* serve(new URL("http://t3-page.localhost/etc/passwd")))?.status).toBe(404);
 
-  it.effect("resolves page references against an entry in a subfolder", () =>
-    Effect.gen(function* () {
-      const previews: Array<string> = [];
-      const screenshot = yield* setup(
-        fakePreview((input) =>
-          Effect.sync(() => {
-            previews.push("html" in input ? input.html : "");
-            return {
-              png: "cG5n",
-              width: 728,
-              contentHeight: 900,
-              capturedHeight: 900,
-              consoleMessages: [],
-            };
-          }),
-        ),
-        {
-          manifest: { title: "Board", entry: "parts/view.html" },
-          files: {
-            "parts/view.html":
-              '<!doctype html><script src="app.js"></script><img src="../logo.svg"><img src="../../secret.png">',
-            "logo.svg": "<svg/>",
-          },
-        },
-      );
-
-      yield* screenshot.capture({ threadId, name });
-
-      const page = readHarness(previews[0] ?? "").config.document;
-      const base64 = (text: string) => Buffer.from(text).toString("base64");
-      expect(page).toContain(
-        `<script src="data:text/javascript;charset=utf-8;base64,${base64(APP_JS)}"></script>`,
-      );
-      expect(page).toContain(`<img src="data:image/svg+xml;base64,${base64("<svg/>")}">`);
-      expect(page).toContain('<img src="../../secret.png">');
+      const call = (request: unknown) =>
+        serve(
+          new URL(
+            `${config.call}?request=${encodeURIComponent(JSON.stringify(request))}`,
+            config.entry,
+          ),
+        ).pipe(Effect.map((resource) => JSON.parse(text(resource) ?? "null") as unknown));
+      expect(yield* call({ function: "refresh", args: { n: 4 } })).toEqual({
+        ok: true,
+        value: { refreshed: { n: 4 } },
+      });
+      expect(yield* call({ function: "stamp" })).toMatchObject({
+        ok: false,
+        reason: "function-needs-gesture",
+      });
+      expect(yield* serve(new URL(config.call, config.entry))).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
@@ -402,9 +421,11 @@ describe("CanvasScreenshot", () => {
         height: CanvasScreenshot.CANVAS_SCREENSHOT_HEIGHT,
       });
       expect(Buffer.from(result.data, "base64").subarray(1, 4).toString("latin1")).toBe("PNG");
+      // A form raises `submit` and goes nowhere, without tripping the page's `form-action` policy.
+      expect(result.consoleMessages.filter((message) => /form/i.test(message.text))).toEqual([]);
       expect(result.consoleMessages).toContainEqual({
         level: "error",
-        text: `state 3 part 728x${CanvasScreenshot.CANVAS_SCREENSHOT_HEIGHT}`,
+        text: `state 6 part {"refreshed":{"n":4}} function-needs-gesture submitted 728x${CanvasScreenshot.CANVAS_SCREENSHOT_HEIGHT}`,
       });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );

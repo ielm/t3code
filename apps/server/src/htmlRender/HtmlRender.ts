@@ -164,6 +164,9 @@ export class HtmlRender extends Context.Service<
       input: HtmlRenderSource & {
         readonly width?: number | undefined;
         readonly appearance?: ThemeAppearance | undefined;
+        /** Answers the page's requests to `HTML_PAGE_ORIGIN`, which otherwise all fail. */
+        readonly serve?: HeadlessChrome.PageResourceHandler | undefined;
+        readonly settleExpression?: string | undefined;
       },
     ) => Effect.Effect<
       HtmlPreview,
@@ -563,6 +566,8 @@ const make = Effect.gen(function* () {
     input: HtmlRenderSource & {
       readonly width?: number | undefined;
       readonly appearance?: ThemeAppearance | undefined;
+      readonly serve?: HeadlessChrome.PageResourceHandler | undefined;
+      readonly settleExpression?: string | undefined;
     },
   ) {
     const width = Math.min(
@@ -587,6 +592,8 @@ const make = Effect.gen(function* () {
         width,
         urlFragment: htmlRenderThemeFragment(theme),
         appearance,
+        serve: input.serve,
+        settleExpression: input.settleExpression,
       }).pipe(Effect.provideContext(services)),
     );
     return {

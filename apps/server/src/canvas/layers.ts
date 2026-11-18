@@ -22,6 +22,7 @@ export const layer = Layer.mergeAll(
   CanvasDiagnostics.layer,
   CanvasFunctions.layer,
   CanvasScreenshot.layer.pipe(
+    Layer.provide(CanvasFunctions.layer),
     Layer.provide(HtmlRender.layer.pipe(Layer.provide(PreviewBrowser.layer))),
   ),
   CanvasThreadCleanup.layer,

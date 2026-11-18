@@ -36,6 +36,18 @@ export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowser
 
 type BrowserFailure = HtmlRenderBrowserError;
 
+/** A response for a request the page makes to its own origin. */
+export interface PageResource {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Uint8Array;
+}
+/** Answers requests under the page's origin other than the page itself. `null` fails the request. */
+export type PageResourceHandler = (url: URL) => Effect.Effect<PageResource | null>;
+
+/** Where a captured page is served from; a `serve` handler answers every other path under it. */
+export const HTML_PAGE_ORIGIN = "http://t3-page.localhost";
+
 export interface ConsoleMessage {
   readonly level: "log" | "info" | "warning" | "error";
   readonly text: string;
@@ -48,7 +60,7 @@ const MAX_CAPTURE_HEIGHT = 4_000;
 const CAPTURE_TIMEOUT = "20 seconds";
 // Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
 // publicProxy blocks local networks; pinning the main frame and forbidding popups keeps captures on the page.
-const PAGE_ORIGIN = "http://t3-page.localhost";
+const PAGE_ORIGIN = HTML_PAGE_ORIGIN;
 const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const PAGE_NAME = "page.html";
 const MEASURE_CONCURRENCY = 3;
@@ -180,7 +192,9 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
+  readonly serve?: PageResourceHandler | undefined;
 }) {
+  const scope = yield* Effect.scope;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const proxy = yield* publicProxy.pipe(
     Effect.mapError(
@@ -274,6 +288,35 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       textEncoder.encode('"}}\0'),
     ]).pipe(Effect.asVoid);
 
+  const denyRequest = (sessionId: string, requestId: string) =>
+    post("Fetch.failRequest", { requestId, errorReason: "AccessDenied" }, sessionId);
+
+  const fulfillResource = (
+    sessionId: string,
+    requestId: string,
+    url: string,
+    handler: PageResourceHandler,
+  ) =>
+    handler(new URL(url)).pipe(
+      Effect.flatMap((resource) =>
+        resource === null
+          ? denyRequest(sessionId, requestId)
+          : post(
+              "Fetch.fulfillRequest",
+              {
+                requestId,
+                responseCode: resource.status,
+                responseHeaders: Object.entries(resource.headers).map(([name, value]) => ({
+                  name,
+                  value,
+                })),
+                body: Buffer.from(resource.body).toString("base64"),
+              },
+              sessionId,
+            ),
+      ),
+    );
+
   // Incoming messages share the session span; frame acknowledgements are frequent.
   const receive = Effect.fnUntraced(function* (raw: string) {
     const message = Option.getOrUndefined(decodeCdpMessage(raw));
@@ -305,6 +348,13 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       if (url === PAGE_URL && body !== undefined) {
         return yield* fulfillPage(sessionId, paused.requestId, body);
       }
+      if (input.serve !== undefined && URL.canParse(url) && url.startsWith(`${PAGE_ORIGIN}/`)) {
+        // Forked: a handler may take seconds, and replies to other commands arrive on this loop.
+        return yield* fulfillResource(sessionId, paused.requestId, url, input.serve).pipe(
+          Effect.forkIn(scope),
+          Effect.asVoid,
+        );
+      }
       // Subframes may show other sites covered by Local Network Access; the main frame stays on T3's page.
       const otherSiteFrame =
         paused.resourceType === "Document" &&
@@ -312,11 +362,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         !url.startsWith(`${PAGE_ORIGIN}/`);
       return yield* otherSiteFrame
         ? post("Fetch.continueRequest", { requestId: paused.requestId }, sessionId)
-        : post(
-            "Fetch.failRequest",
-            { requestId: paused.requestId, errorReason: "AccessDenied" },
-            sessionId,
-          );
+        : denyRequest(sessionId, paused.requestId);
     }
     const consoleMessage = consoleMessageFromEvent(message.method, message.params);
     if (!consoleMessage) return yield* Effect.void;
@@ -484,7 +530,11 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       sessionId,
     );
 
-    const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
+    const load = Effect.fnUntraced(function* (
+      body: Uint8Array,
+      urlFragment: string,
+      settleExpression?: string,
+    ) {
       const loaded = yield* Deferred.make<void, BrowserFailure>();
       events.body = body;
       events.loaded = loaded;
@@ -504,6 +554,14 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
         Ignored,
         sessionId,
       );
+      if (settleExpression !== undefined) {
+        yield* send(
+          "Runtime.evaluate",
+          { expression: settleExpression, awaitPromise: true },
+          Ignored,
+          sessionId,
+        );
+      }
       const measured = yield* send(
         "Runtime.evaluate",
         { expression: MEASURE_EXPRESSION, returnByValue: true },
@@ -577,6 +635,9 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
     readonly width: number;
     readonly urlFragment: string;
     readonly appearance: ThemeAppearance;
+    readonly serve?: PageResourceHandler | undefined;
+    /** Evaluated after the page loads; a promise it returns is awaited before the capture. */
+    readonly settleExpression?: string | undefined;
   }) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
@@ -584,9 +645,14 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
+      serve: input.serve,
     });
     const page = yield* browser.openPage(input.width, input.appearance);
-    const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
+    const contentHeight = yield* page.load(
+      pageBody(input.html),
+      input.urlFragment,
+      input.settleExpression,
+    );
     const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
     const png = yield* page.screenshot(capturedHeight);
     return {
