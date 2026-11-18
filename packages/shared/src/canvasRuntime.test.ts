@@ -97,11 +97,15 @@ function boot(options: { readonly hash?: string } = {}) {
     clock,
     dispatch,
     /** Clicks a child of a link with this `href`, or of no link when it is `null`. */
-    click: (href: string | null, modifiers: { metaKey?: boolean; ctrlKey?: boolean } = {}) => {
+    click: (
+      href: string | null,
+      modifiers: { metaKey?: boolean; ctrlKey?: boolean; download?: boolean } = {},
+    ) => {
       let prevented = false;
       const element = (selector: string | null) => ({
         matches: (query: string) => query === selector,
         getAttribute: () => href,
+        hasAttribute: (name: string) => name === "download" && modifiers.download === true,
       });
       const event = {
         ...modifiers,
@@ -139,8 +143,8 @@ describe("CANVAS_RUNTIME_SCRIPT", () => {
     const page = boot();
     page.init();
     page.canvas.setState({ a: 1 });
-    page.canvas.send("picked", { id: 3 });
-    page.canvas.send("refresh");
+    void page.canvas.send("picked", { id: 3 });
+    void page.canvas.send("refresh");
     void page.canvas.call("listFiles", { dir: "." });
     void page.canvas.call("listFiles");
     page.dispatch("error", { message: "boom", filename: "index.html", lineno: 4 });
@@ -158,8 +162,8 @@ describe("CANVAS_RUNTIME_SCRIPT", () => {
       expect(Option.isSome(decodeCanvasPageMessage(message)), JSON.stringify(message)).toBe(true);
     }
     expect(page.postedOfType("event")).toEqual([
-      { t3canvas: 1, type: "event", event: "picked", payload: { id: 3 } },
-      { t3canvas: 1, type: "event", event: "refresh" },
+      { t3canvas: 1, type: "event", id: "s1", event: "picked", payload: { id: 3 } },
+      { t3canvas: 1, type: "event", id: "s2", event: "refresh" },
     ]);
     const [first, second] = page.postedOfType("call");
     expect(first).toMatchObject({ function: "listFiles", args: { dir: "." } });
@@ -235,6 +239,36 @@ describe("CANVAS_RUNTIME_SCRIPT", () => {
     page.init({ a: 1 });
     expect(seen).toEqual([{ a: 1 }]);
     expect(page.postedOfType("log")).toHaveLength(1);
+  });
+
+  it("resolves a send with its receipt and never rejects", async () => {
+    const page = boot();
+    const sent = page.canvas.send("approve");
+    const dropped = page.canvas.send("approve");
+    const [first, second] = page.postedOfType("event");
+
+    page.host({
+      t3canvas: 1,
+      type: "sendResult",
+      id: String(second?.id),
+      ok: false,
+      reason: "spent",
+      message: "One press does one of those.",
+    });
+    page.host({
+      t3canvas: 1,
+      type: "sendResult",
+      id: String(first?.id),
+      ok: true,
+      delivery: "thread",
+    });
+
+    expect(await sent).toEqual({ ok: true, delivery: "thread" });
+    expect(await dropped).toEqual({
+      ok: false,
+      reason: "spent",
+      message: "One press does one of those.",
+    });
   });
 
   it("settles each call from its own callResult", async () => {
@@ -397,6 +431,18 @@ describe("CANVAS_RUNTIME_SCRIPT", () => {
       { id: "t3-link-1", url: "https://example.com/docs?q=1#top", metaKey: true, ctrlKey: false },
       { id: "t3-link-2", url: "https://cdn.example.com/x", metaKey: false, ctrlKey: false },
     ]);
+  });
+
+  it("lets a download link to a file the page made go ahead", () => {
+    const page = boot();
+    page.posted.length = 0;
+
+    expect(page.click("blob:null/2f1c", { download: true })).toEqual({ prevented: false });
+    expect(page.click("blob:null/2f1c")).toEqual({ prevented: true });
+    expect(page.click("https://example.com/a.zip", { download: true })).toEqual({
+      prevented: true,
+    });
+    expect(page.posted).toHaveLength(1);
   });
 
   it.each([

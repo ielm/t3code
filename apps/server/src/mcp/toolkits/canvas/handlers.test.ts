@@ -153,6 +153,7 @@ const setup = (invocation: McpInvocationContext.McpInvocationScope = scope) => {
         Effect.succeed({
           pageRevision: input.name === "reloaded" ? 2 : 3,
           entries: [{ level: "error" as const, text: "boom", at: picked.createdAt, count: 2 }],
+          loadedAt: picked.createdAt,
         }),
     }),
     Layer.mock(CanvasScreenshot.CanvasScreenshot)({
@@ -305,6 +306,7 @@ it.effect("reads one canvas, and without a name lists the open and the saved one
       functions: [{ name: "listFiles", kind: "read" }],
       manifestIssue: "canvas.json is not valid JSON.",
       events: [pickedForAgent],
+      loadedAt: picked.createdAt,
       errors: [{ level: "error", text: "boom", at: picked.createdAt, count: 2 }],
       screenshotError: "Screenshots are not available here.",
     });
@@ -313,6 +315,9 @@ it.effect("reads one canvas, and without a name lists the open and the saved one
       pageRevision: 3,
       errors: [],
     });
+    expect(yield* resultOf(toolkit.handle("canvas_read", { name: "reloaded" }))).not.toHaveProperty(
+      "loadedAt",
+    );
     expect(yield* resultOf(toolkit.handle("canvas_read", {}))).toEqual({
       canvases: [
         { name: "plan", title: "plan", pageRevision: 3, stateRevision: 5 },
@@ -341,6 +346,14 @@ it.effect("adds a screenshot where it is sent as an image, and reports one that 
       screenshotError: "The canvas entry page could not be read.",
     });
     expect(failed).not.toHaveProperty("screenshot");
+
+    calls.length = 0;
+    const cheap = yield* resultOf(
+      toolkit.handle("canvas_read", { name: "plan", screenshot: false }),
+    );
+    expect(cheap).not.toHaveProperty("screenshot");
+    expect(cheap).not.toHaveProperty("screenshotError");
+    expect(calls.map(([name]) => name)).not.toContain("capture");
 
     calls.length = 0;
     expect(yield* resultOf(toolkit.handle("canvas_read", {}))).toHaveProperty("saved");

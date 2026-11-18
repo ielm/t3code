@@ -146,6 +146,8 @@ export type CanvasUrlResult = typeof CanvasUrlResult.Type;
 export const CanvasSetStateInput = Schema.Struct({
   ...CanvasTarget,
   patch: CanvasStatePatch,
+  /** The write fails with `state-conflict` unless the state is still at this revision. */
+  ifRevision: Schema.optional(NonNegativeInt),
 });
 export type CanvasSetStateInput = typeof CanvasSetStateInput.Type;
 
@@ -203,7 +205,8 @@ export type CanvasTrustFunctionsInput = typeof CanvasTrustFunctionsInput.Type;
 export const CanvasLogInput = Schema.Struct({
   ...CanvasTarget,
   pageRevision: NonNegativeInt,
-  level: Schema.Literals(["error", "warning"]),
+  /** `ready`: the page's runtime started in a client. It records no entry. */
+  level: Schema.Literals(["error", "warning", "ready"]),
   text: Schema.String.check(Schema.isMaxLength(2000)),
 });
 export type CanvasLogInput = typeof CanvasLogInput.Type;
@@ -260,6 +263,7 @@ export const CanvasErrorReason = Schema.Literals([
   "invalid-origin",
   "already-exists",
   "state-too-large",
+  "state-conflict",
   "event-too-large",
   "rate-limited",
   "stale-page",
@@ -297,6 +301,8 @@ export class CanvasError extends Schema.TaggedError<CanvasError>()("CanvasError"
         return "The canvas cannot be served to that origin.";
       case "state-too-large":
         return `Canvas state is limited to ${CANVAS_STATE_MAX_BYTES} bytes of JSON.`;
+      case "state-conflict":
+        return "The canvas state changed since that revision. Read it again and patch what is there now.";
       case "event-too-large":
         return `A canvas event payload is limited to ${CANVAS_EVENT_PAYLOAD_MAX_BYTES} bytes of JSON.`;
       case "rate-limited":

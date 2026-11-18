@@ -273,6 +273,12 @@ it.effect("rejects state over the size limit and keeps what was stored", () =>
         "state-too-large",
       );
       expect(yield* reasonOf(canvases.open({ ...board, state: tooLarge }))).toBe("state-too-large");
+      const { stateRevision } = (yield* canvases.get(board)).snapshot;
+      expect(
+        yield* reasonOf(
+          canvases.patchState({ ...board, patch: { count: 9 }, ifRevision: stateRevision + 1 }),
+        ),
+      ).toBe("state-conflict");
 
       expect((yield* canvases.get(board)).snapshot).toMatchObject({
         state: { count: 1 },

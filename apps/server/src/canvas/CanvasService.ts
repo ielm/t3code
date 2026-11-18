@@ -83,7 +83,11 @@ export class CanvasService extends Context.Service<
     readonly get: (target: CanvasTarget) => Effect.Effect<CanvasOpened, CanvasError>;
     /** Merges a JSON Merge Patch into the state. Agent and page writes share this path. */
     readonly patchState: (
-      input: CanvasTarget & { readonly patch: CanvasStatePatch },
+      input: CanvasTarget & {
+        readonly patch: CanvasStatePatch;
+        /** Fails with `state-conflict` unless the state is still at this revision. */
+        readonly ifRevision?: number | undefined;
+      },
     ) => Effect.Effect<CanvasSnapshot, CanvasError>;
     /** Opens with a `snapshot` of every open canvas, including ones restored from disk. */
     readonly stream: (threadId: ThreadId) => Stream.Stream<CanvasStreamItem, CanvasError>;
@@ -427,6 +431,9 @@ const make = Effect.gen(function* () {
       return yield* withThread(input.threadId, (thread) =>
         Effect.gen(function* () {
           const live = yield* requireLive(thread, input);
+          if (input.ifRevision !== undefined && input.ifRevision !== live.stateRevision) {
+            return yield* new CanvasError({ reason: "state-conflict", canvas: input.name });
+          }
           const state = applyCanvasStatePatch(live.state, input.patch);
           yield* checkStateSize(input.name, state);
           const next = { ...live, state, stateRevision: live.stateRevision + 1 };

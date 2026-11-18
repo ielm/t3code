@@ -39,13 +39,21 @@ it.effect("keeps entries oldest first, stamped from the clock", () =>
 it.effect("keeps only the newest page revision's entries", () =>
   Effect.gen(function* () {
     const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
+    yield* diagnostics.record({ ...board, pageRevision: 1, level: "ready", text: "" });
     yield* diagnostics.record(error("old page", 1));
+    // A page that started keeps saying so as it logs, and adds no entry for it.
+    expect(yield* diagnostics.recent(board)).toMatchObject({
+      loadedAt: "1970-01-01T00:00:00.000Z",
+      entries: [{ text: "old page" }],
+    });
     yield* diagnostics.record(error("new page", 2));
     yield* diagnostics.record(error("late from the old page", 1));
 
     const report = yield* diagnostics.recent(board);
     expect(report.pageRevision).toBe(2);
     expect(report.entries.map((entry) => entry.text)).toEqual(["new page"]);
+    // Nothing has said the new page started.
+    expect(report).not.toHaveProperty("loadedAt");
   }).pipe(Effect.provide(CanvasDiagnostics.layer)),
 );
 

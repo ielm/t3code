@@ -73,7 +73,16 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  avif: "image/avif",
+  ico: "image/x-icon",
   woff2: "font/woff2",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  pdf: "application/pdf",
+  csv: "text/csv; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
   wasm: "application/wasm",
 };
 
@@ -117,18 +126,18 @@ function documentCsp(sources: ReadonlyArray<string>): string {
     `font-src data: ${allowed}`,
     `media-src data: blob: ${allowed}`,
     `connect-src ${allowed}`,
-    "worker-src blob:",
+    `worker-src blob: ${allowed}`,
     "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
     // Forms raise `submit` for the page's own handlers; `form-action` stops them going anywhere.
-    "sandbox allow-scripts allow-forms",
+    "sandbox allow-scripts allow-forms allow-downloads",
   ].join("; ");
 }
 
 function wrapperCsp(folderSource: string): string {
-  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${folderSource}; sandbox allow-scripts allow-forms`;
+  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${folderSource}; sandbox allow-scripts allow-forms allow-downloads`;
 }
 
 function wrapperDocument(entry: string): string {
@@ -136,7 +145,7 @@ function wrapperDocument(entry: string): string {
   return [
     '<!doctype html><meta charset="utf-8">',
     "<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>",
-    '<iframe id="canvas" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe>',
+    '<iframe id="canvas" sandbox="allow-scripts allow-forms allow-downloads" allow="fullscreen" referrerpolicy="no-referrer"></iframe>',
     "<script>(function(){",
     'var frame=document.getElementById("canvas");',
     `frame.src=${JSON.stringify(entryUrl)}+location.search+location.hash;`,

@@ -26,6 +26,8 @@ export interface CanvasDiagnosticsReport {
   /** The page the entries came from; 0 when nothing was recorded. */
   readonly pageRevision: number;
   readonly entries: ReadonlyArray<CanvasDiagnosticEntry>;
+  /** When a client last started this page. Absent: no client has run it, so no entry could exist. */
+  readonly loadedAt?: string;
 }
 
 /**
@@ -39,7 +41,8 @@ export class CanvasDiagnostics extends Context.Service<
     readonly record: (
       input: CanvasTarget & {
         readonly pageRevision: number;
-        readonly level: CanvasDiagnosticLevel;
+        /** `ready` marks the page as started in a client and adds no entry. */
+        readonly level: CanvasDiagnosticLevel | "ready";
         readonly text: string;
       },
     ) => Effect.Effect<void>;
@@ -60,12 +63,20 @@ const make = () => {
         threads.get(input.threadId) ?? new Map<CanvasName, CanvasDiagnosticsReport>();
       const current = canvases.get(input.name);
       if (current !== undefined && input.pageRevision < current.pageRevision) return;
-      const kept = current?.pageRevision === input.pageRevision ? current.entries : [];
+      const same = current?.pageRevision === input.pageRevision ? current : undefined;
+      const kept = same?.entries ?? [];
+      const at = DateTime.formatIso(DateTime.makeUnsafe(now));
+      threads.set(input.threadId, canvases);
+      if (input.level === "ready") {
+        canvases.set(input.name, { pageRevision: input.pageRevision, entries: kept, loadedAt: at });
+        return;
+      }
+      const loadedAt = same?.loadedAt;
       const last = kept.at(-1);
       const entry = {
         level: input.level,
         text: input.text.slice(0, CANVAS_LOG_ENTRY_MAX_LENGTH),
-        at: DateTime.formatIso(DateTime.makeUnsafe(now)),
+        at,
       };
       const repeats = last !== undefined && last.level === entry.level && last.text === entry.text;
       canvases.set(input.name, {
@@ -73,8 +84,8 @@ const make = () => {
         entries: repeats
           ? [...kept.slice(0, -1), { ...entry, count: (last.count ?? 1) + 1 }]
           : [...kept, entry].slice(-CANVAS_LOG_MAX_ENTRIES),
+        ...(loadedAt === undefined ? {} : { loadedAt }),
       });
-      threads.set(input.threadId, canvases);
     },
   );
 

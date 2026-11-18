@@ -1,4 +1,4 @@
-import type { CanvasSnapshot, CanvasStatePatch } from "@t3tools/contracts";
+import type { CanvasEventDelivery, CanvasSnapshot, CanvasStatePatch } from "@t3tools/contracts";
 import {
   CANVAS_BRIDGE_VERSION,
   type CanvasHostMessage,
@@ -12,6 +12,10 @@ const CANVAS_PAGE_REVISION_PARAM = "pageRevision";
 
 export type CanvasCallOutcome =
   | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly reason: string; readonly message: string };
+
+export type CanvasSendOutcome =
+  | { readonly ok: true; readonly delivery: CanvasEventDelivery }
   | { readonly ok: false; readonly reason: string; readonly message: string };
 
 export interface CanvasEventInput {
@@ -84,7 +88,12 @@ const droppedEventText = (event: string, verdict: Exclude<CanvasGestureVerdict, 
 export type CanvasBridgeAction =
   | { readonly type: "post"; readonly message: CanvasHostMessage }
   | { readonly type: "setState"; readonly patch: CanvasStatePatch }
-  | { readonly type: "event"; readonly input: CanvasEventInput }
+  | {
+      readonly type: "event";
+      readonly input: CanvasEventInput;
+      /** The receipt to post back, or `undefined` when the page did not ask or is gone. */
+      readonly settle: (outcome: CanvasSendOutcome) => CanvasHostMessage | undefined;
+    }
   | {
       readonly type: "call";
       readonly input: CanvasCallRequest;
@@ -92,7 +101,12 @@ export type CanvasBridgeAction =
       readonly settle: (outcome: CanvasCallOutcome) => CanvasHostMessage | undefined;
     }
   | { readonly type: "copy"; readonly text: string }
-  | { readonly type: "log"; readonly input: CanvasLogInput };
+  | {
+      readonly type: "log";
+      readonly input: CanvasLogInput;
+      /** Tells the page its send was dropped. */
+      readonly reply?: CanvasHostMessage;
+    };
 
 /** The entry URL for one page revision. A fragment on `url` is replaced by `fragment`. */
 export function canvasFrameSrc(url: string, pageRevision: number, fragment = ""): string {
@@ -183,11 +197,20 @@ export function createCanvasBridge(pageRevision: number, gate = createCanvasGest
         case "setState":
           return { type: "setState", patch: message.patch };
         case "event": {
+          const sender = page;
+          const { id } = message;
+          const receipt = (outcome: CanvasSendOutcome): CanvasHostMessage | undefined =>
+            id === undefined || sender !== page
+              ? undefined
+              : { t3canvas: CANVAS_BRIDGE_VERSION, type: "sendResult", id, ...outcome };
           const verdict = gate.take(context.gesture);
           if (verdict !== "accepted") {
+            const text = droppedEventText(message.event, verdict);
+            const reply = receipt({ ok: false, reason: verdict, message: text });
             return {
               type: "log",
-              input: { level: "warning", text: droppedEventText(message.event, verdict) },
+              input: { level: "warning", text },
+              ...(reply === undefined ? {} : { reply }),
             };
           }
           return {
@@ -197,6 +220,7 @@ export function createCanvasBridge(pageRevision: number, gate = createCanvasGest
               ...(message.payload === undefined ? {} : { payload: message.payload }),
               pageRevision,
             },
+            settle: receipt,
           };
         }
         case "call": {

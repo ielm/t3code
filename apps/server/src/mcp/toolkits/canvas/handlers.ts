@@ -29,6 +29,7 @@ const CALLER_ERRORS: ReadonlySet<CanvasError["reason"]> = new Set([
   "too-many-canvases",
   "invalid-path",
   "state-too-large",
+  "state-conflict",
 ]);
 
 const invalidRequest = (message: string) =>
@@ -61,59 +62,66 @@ type Capture = CanvasScreenshot.CanvasScreenshot["Service"]["capture"];
  * registration that serializes results as JSON text would hand the model the PNG as base64.
  */
 const canvasRead = (capture: Capture | undefined) =>
-  McpToolAccess.readsAsCaller((input: { readonly name?: CanvasName }) =>
-    Effect.gen(function* () {
-      const threadId = yield* callerThreadId("canvas_read");
-      const canvases = yield* CanvasService.CanvasService;
-      if (input.name === undefined) {
-        const library = yield* CanvasLibrary.CanvasLibrary;
-        // The stream opens with every open canvas; nothing else lists them.
-        const first = yield* canvases
-          .stream(threadId)
-          .pipe(Stream.runHead, Effect.mapError(toFailure));
-        const open = Option.getOrUndefined(first);
-        const saved = yield* library.list({ threadId }).pipe(Effect.mapError(toFailure));
+  McpToolAccess.readsAsCaller(
+    (input: { readonly name?: CanvasName; readonly screenshot?: boolean }) =>
+      Effect.gen(function* () {
+        const threadId = yield* callerThreadId("canvas_read");
+        const canvases = yield* CanvasService.CanvasService;
+        if (input.name === undefined) {
+          const library = yield* CanvasLibrary.CanvasLibrary;
+          // The stream opens with every open canvas; nothing else lists them.
+          const first = yield* canvases
+            .stream(threadId)
+            .pipe(Stream.runHead, Effect.mapError(toFailure));
+          const open = Option.getOrUndefined(first);
+          const saved = yield* library.list({ threadId }).pipe(Effect.mapError(toFailure));
+          return {
+            canvases: (open?._tag === "snapshot" ? open.canvases : []).map((canvas) => ({
+              name: canvas.name,
+              title: canvas.title,
+              pageRevision: canvas.pageRevision,
+              stateRevision: canvas.stateRevision,
+            })),
+            saved,
+          };
+        }
+        const target = { threadId, name: input.name };
+        const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
+        const { snapshot, path } = yield* canvases.get(target).pipe(Effect.mapError(toFailure));
+        const events = yield* canvases.recentEvents(target).pipe(Effect.mapError(toFailure));
+        const logged = yield* diagnostics.recent(target);
+        const current = logged.pageRevision === snapshot.pageRevision ? logged : undefined;
+        const screenshot =
+          input.screenshot === false
+            ? {}
+            : capture === undefined
+              ? { screenshotError: "Screenshots are not available here." }
+              : yield* capture(target).pipe(
+                  Effect.map(({ consoleMessages: _consoleMessages, ...image }) => ({
+                    screenshot: image,
+                  })),
+                  Effect.catch((error) =>
+                    Effect.succeed({ screenshotError: error.detail ?? error.message }),
+                  ),
+                );
         return {
-          canvases: (open?._tag === "snapshot" ? open.canvases : []).map((canvas) => ({
-            name: canvas.name,
-            title: canvas.title,
-            pageRevision: canvas.pageRevision,
-            stateRevision: canvas.stateRevision,
-          })),
-          saved,
+          name: snapshot.name,
+          title: snapshot.title,
+          path,
+          pageRevision: snapshot.pageRevision,
+          stateRevision: snapshot.stateRevision,
+          state: snapshot.state,
+          functions: snapshot.functions,
+          ...(snapshot.manifestIssue === undefined
+            ? {}
+            : { manifestIssue: snapshot.manifestIssue }),
+          events: events.map(toUserEvent),
+          // A report outlives the page it came from until a newer page reports something.
+          ...(current?.loadedAt === undefined ? {} : { loadedAt: current.loadedAt }),
+          errors: current?.entries ?? [],
+          ...screenshot,
         };
-      }
-      const target = { threadId, name: input.name };
-      const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
-      const { snapshot, path } = yield* canvases.get(target).pipe(Effect.mapError(toFailure));
-      const events = yield* canvases.recentEvents(target).pipe(Effect.mapError(toFailure));
-      const logged = yield* diagnostics.recent(target);
-      const screenshot =
-        capture === undefined
-          ? { screenshotError: "Screenshots are not available here." }
-          : yield* capture(target).pipe(
-              Effect.map(({ consoleMessages: _consoleMessages, ...image }) => ({
-                screenshot: image,
-              })),
-              Effect.catch((error) =>
-                Effect.succeed({ screenshotError: error.detail ?? error.message }),
-              ),
-            );
-      return {
-        name: snapshot.name,
-        title: snapshot.title,
-        path,
-        pageRevision: snapshot.pageRevision,
-        stateRevision: snapshot.stateRevision,
-        state: snapshot.state,
-        functions: snapshot.functions,
-        ...(snapshot.manifestIssue === undefined ? {} : { manifestIssue: snapshot.manifestIssue }),
-        events: events.map(toUserEvent),
-        // Entries outlive the page that logged them until a newer page logs something.
-        errors: logged.pageRevision === snapshot.pageRevision ? logged.entries : [],
-        ...screenshot,
-      };
-    }),
+      }),
   );
 
 const standardHandlers = {

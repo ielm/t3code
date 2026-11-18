@@ -84,6 +84,7 @@ export const CANVAS_RUNTIME_SCRIPT = `(function () {
   var hasState = false;
   var listeners = [];
   var pending = {};
+  var sends = {};
   var calls = 0;
   var resolveReady;
   var ready = new Promise(function (resolve) {
@@ -123,10 +124,15 @@ export const CANVAS_RUNTIME_SCRIPT = `(function () {
       post({ type: "setState", patch: clean });
     },
     send: function (event, payload) {
-      var message = { type: "event", event: String(event) };
+      var id = "s" + ++calls;
+      var message = { type: "event", id: id, event: String(event) };
       var clean = toJson(payload);
       if (clean !== undefined) message.payload = clean;
       post(message);
+      // Never rejects, so a page that does not await it logs no unhandled rejection.
+      return new Promise(function (resolve) {
+        sends[id] = resolve;
+      });
     },
     call: function (name, args) {
       return new Promise(function (resolve, reject) {
@@ -175,6 +181,15 @@ export const CANVAS_RUNTIME_SCRIPT = `(function () {
       resolveReady();
     } else if (data.type === "state") {
       setLocalState(isObject(data.state) ? data.state : {});
+    } else if (data.type === "sendResult") {
+      var sent = own.call(sends, data.id) ? sends[data.id] : undefined;
+      if (!sent) return;
+      delete sends[data.id];
+      sent(
+        data.ok === true
+          ? { ok: true, delivery: String(data.delivery) }
+          : { ok: false, reason: String(data.reason), message: String(data.message) }
+      );
     } else if (data.type === "callResult") {
       var call = own.call(pending, data.id) ? pending[data.id] : undefined;
       if (!call) return;
@@ -271,6 +286,8 @@ export const CANVAS_RUNTIME_SCRIPT = `(function () {
       if (parts.length === 1) event.preventDefault();
       return;
     }
+    // A file the page made for the user to save.
+    if (link.hasAttribute("download") && /^(blob|data):$/.test(url.protocol)) return;
     event.preventDefault();
     if (!/^https?:$/.test(url.protocol)) return;
     host.postMessage({

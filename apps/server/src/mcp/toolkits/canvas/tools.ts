@@ -56,8 +56,8 @@ const CANVAS_OPEN_DESCRIPTION = [
     `The same \`name\` reopens it and keeps its files. At most ${CANVAS_MAX_PER_THREAD} per thread.`,
   ],
   [
-    "Page global `canvas`: `state`, `onState(fn)`, `setState(patch)`, `send(event, payload)`, `await call(name, args)`, `copy(text)`.",
-    "`send` reaches you as a message, so use it only for an explicit user action such as a button.",
+    "Page global `canvas`: `state`, `onState(fn)`, `setState(patch)`, `await send(event, payload)`, `await call(name, args)`, `copy(text)`.",
+    "`send` reaches you as a message, so use it only for an explicit user action such as a button. It resolves to `{ok}`, with a `message` when it was not sent.",
     '`call` runs a function from `canvas.json`: `{"functions": {"name": {"command": ["cmd", "arg"], "kind": "read" | "change", "timeoutSeconds"?: n}}}`.',
     "The command runs in the thread's workspace with no shell and no agent turn: `args` arrive as JSON on stdin, stdout is the result, and `$T3_CANVAS_DIR` in the command is the canvas folder, for a script kept there.",
     "`read` may be called any time; `change` and `send` only work from a user click or key press.",
@@ -127,6 +127,12 @@ const CanvasStateTool = Tool.make("canvas_state", {
       description:
         "JSON Merge Patch: objects merge by key, `null` deletes a key, arrays are replaced whole.",
     }),
+    ifRevision: Schema.optionalKey(
+      NonNegativeInt.annotate({
+        description:
+          "Fail unless the state is still at this `stateRevision`. Use it when the patch replaces something the user also edits, such as an array.",
+      }),
+    ),
   }),
   success: Schema.Struct({ stateRevision: NonNegativeInt }),
 })
@@ -151,8 +157,11 @@ export const CanvasReadTool = Tool.make("canvas_read", {
   failure: shared.failure,
   dependencies: shared.dependencies,
   description:
-    "Check a canvas after you change it: its state, functions, the user's recent actions, the page's recent errors and a screenshot. No `name`: this thread's open canvases and the saved ones `canvas_open` can start `from`, each with its folder `path`.",
-  parameters: Schema.Struct({ name: Schema.optionalKey(Name) }),
+    "Check a canvas after you change it: its state, functions, the user's recent actions, the page's recent errors and a screenshot. `screenshot: false` is the cheap check of what the user did. No `name`: this thread's open canvases and the saved ones `canvas_open` can start `from`, each with its folder `path`.",
+  parameters: Schema.Struct({
+    name: Schema.optionalKey(Name),
+    screenshot: Schema.optionalKey(Schema.Boolean.annotate({ description: "Default true." })),
+  }),
   success: Schema.Union([
     Schema.Struct({
       ...CanvasRevisions,
@@ -161,6 +170,12 @@ export const CanvasReadTool = Tool.make("canvas_read", {
       functions: Schema.Array(CanvasFunctionSummary),
       manifestIssue: Schema.optionalKey(Schema.String),
       events: Schema.Array(UserEvent),
+      loadedAt: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "When the user's app last started this version of the page. Absent: it is not on their screen, so empty `errors` proves nothing.",
+        }),
+      ),
       errors: Schema.Array(
         Schema.Struct({
           level: Schema.Literals(["error", "warning"]),

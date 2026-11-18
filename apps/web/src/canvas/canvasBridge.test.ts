@@ -183,8 +183,11 @@ describe("createCanvasBridge", () => {
     ).toEqual({ type: "setState", patch: { count: null } });
     expect(
       bridge.receive({ t3canvas: v, type: "event", event: "approve", payload: { id: 2 } }, context),
-    ).toEqual({ type: "event", input: { event: "approve", payload: { id: 2 }, pageRevision: 4 } });
-    expect(bridge.receive(approve, { ...context, gesture: pressed(60_000) })).toEqual({
+    ).toMatchObject({
+      type: "event",
+      input: { event: "approve", payload: { id: 2 }, pageRevision: 4 },
+    });
+    expect(bridge.receive(approve, { ...context, gesture: pressed(60_000) })).toMatchObject({
       type: "event",
       input: { event: "approve", pageRevision: 4 },
     });
@@ -198,6 +201,35 @@ describe("createCanvasBridge", () => {
       type: "log",
       input: { level: "warning" },
     });
+  });
+
+  it("answers a send that asked for a receipt, delivered or dropped", () => {
+    const bridge = createCanvasBridge(4);
+    bridge.receive({ t3canvas: v, type: "ready" }, { snapshot: snapshot(), gesture: idle() });
+    const send = { t3canvas: v, type: "event", id: "s1", event: "approve" } as const;
+
+    const sent = bridge.receive(send, { snapshot: snapshot(), gesture: pressed() });
+    if (sent.type !== "event") throw new Error(`expected an event, got ${sent.type}`);
+    expect(sent.settle({ ok: true, delivery: "thread" })).toEqual({
+      t3canvas: v,
+      type: "sendResult",
+      id: "s1",
+      ok: true,
+      delivery: "thread",
+    });
+
+    const dropped = bridge.receive(send, { snapshot: snapshot(), gesture: idle() });
+    expect(dropped).toMatchObject({
+      type: "log",
+      reply: { type: "sendResult", id: "s1", ok: false, reason: "no-gesture" },
+    });
+
+    // A send without an id, and one whose page has since reloaded, get no receipt.
+    const unasked = bridge.receive(approve, { snapshot: snapshot(), gesture: pressed(60_000) });
+    if (unasked.type !== "event") throw new Error(`expected an event, got ${unasked.type}`);
+    expect(unasked.settle({ ok: true, delivery: "thread" })).toBeUndefined();
+    bridge.receive({ t3canvas: v, type: "ready" }, { snapshot: snapshot(), gesture: idle() });
+    expect(sent.settle({ ok: true, delivery: "thread" })).toBeUndefined();
   });
 
   it("takes the gesture from the host and returns the result under the call's id", () => {

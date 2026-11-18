@@ -139,15 +139,25 @@ export default function CanvasSurface(props: {
       url={url}
       onSetState={(patch) => void setState({ environmentId, input: { ...target, patch } })}
       onEvent={(input) =>
-        void sendEvent({ environmentId, input: { ...target, ...input } }).then((result) => {
-          if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: "Canvas action not sent",
-              description: canvasCommandFailure(result.cause).message,
-            }),
-          );
+        sendEvent({ environmentId, input: { ...target, ...input } }).then((result) => {
+          if (result._tag === "Success") return { ok: true, delivery: result.value.delivery };
+          const failure = canvasCommandFailure(result.cause);
+          if (!isAtomCommandInterrupted(result)) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: "Canvas action not sent",
+                description: failure.message,
+              }),
+            );
+          }
+          return { ok: false, ...failure };
+        })
+      }
+      onReady={() =>
+        void log({
+          environmentId,
+          input: { ...target, pageRevision: snapshot.pageRevision, level: "ready", text: "" },
         })
       }
       onCall={(input) =>

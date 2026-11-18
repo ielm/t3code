@@ -17,6 +17,7 @@ import {
   type CanvasEventInput,
   type CanvasLinkRequest,
   type CanvasLogInput,
+  type CanvasSendOutcome,
   createCanvasBridge,
   createCanvasGestureGate,
 } from "./canvasBridge";
@@ -30,7 +31,9 @@ export interface CanvasPanelProps {
   /** Absolute URL of the canvas entry page; `null` while it loads. */
   readonly url: string | null;
   readonly onSetState: (patch: CanvasStatePatch) => void;
-  readonly onEvent: (input: CanvasEventInput) => void;
+  readonly onEvent: (input: CanvasEventInput) => Promise<CanvasSendOutcome>;
+  /** The page's runtime started. */
+  readonly onReady: () => void;
   readonly onCall: (input: CanvasCallRequest) => Promise<CanvasCallOutcome>;
   readonly onLog: (input: CanvasLogInput) => void;
   /** Called only for a link the user clicked in the page. */
@@ -154,6 +157,7 @@ function CanvasFrame(props: CanvasPanelProps & { readonly url: string }) {
     }
     const message = acceptCanvasPageMessage(event, frame.contentWindow);
     if (message === undefined) return;
+    if (message.type === "ready") props.onReady();
     const action = bridge.receive(message, { snapshot, gesture });
     switch (action.type) {
       case "post":
@@ -164,10 +168,14 @@ function CanvasFrame(props: CanvasPanelProps & { readonly url: string }) {
         props.onSetState(action.patch);
         return;
       case "event":
-        props.onEvent(action.input);
+        void props.onEvent(action.input).then((outcome) => {
+          const receipt = action.settle(outcome);
+          if (receipt !== undefined) post(receipt);
+        });
         return;
       case "log":
         props.onLog(action.input);
+        if (action.reply !== undefined) post(action.reply);
         return;
       case "copy":
         void navigator.clipboard.writeText(action.text).catch((cause: unknown) =>
@@ -206,7 +214,8 @@ function CanvasFrame(props: CanvasPanelProps & { readonly url: string }) {
       src={src}
       title={snapshot.title}
       // No allow-same-origin: the opaque origin keeps the page out of the app's session.
-      sandbox="allow-scripts allow-forms"
+      sandbox="allow-scripts allow-forms allow-downloads"
+      allow="fullscreen"
       referrerPolicy="no-referrer"
       onLoad={() => {
         setLoaded(true);

@@ -5,6 +5,7 @@ import {
   CanvasState,
   CanvasStatePatch,
   type CanvasEvent,
+  type CanvasEventDelivery,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -28,6 +29,8 @@ export const CanvasPageMessage = Schema.Union([
   Schema.Struct({
     ...bridge,
     type: Schema.Literal("event"),
+    /** Present when the page wants a `sendResult`. */
+    id: Schema.optional(CanvasCallId),
     event: CanvasEventName,
     payload: Schema.optional(Schema.Unknown),
   }),
@@ -71,6 +74,21 @@ export type CanvasHostMessage =
       readonly type: "state";
       readonly state: CanvasState;
       readonly stateRevision: number;
+    }
+  | {
+      readonly t3canvas: typeof CANVAS_BRIDGE_VERSION;
+      readonly type: "sendResult";
+      readonly id: string;
+      readonly ok: true;
+      readonly delivery: CanvasEventDelivery;
+    }
+  | {
+      readonly t3canvas: typeof CANVAS_BRIDGE_VERSION;
+      readonly type: "sendResult";
+      readonly id: string;
+      readonly ok: false;
+      readonly reason: string;
+      readonly message: string;
     }
   | {
       readonly t3canvas: typeof CANVAS_BRIDGE_VERSION;

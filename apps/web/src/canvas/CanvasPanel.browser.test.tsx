@@ -38,6 +38,7 @@ it("answers the page's ready with init, posts later state, and drops an event no
   const handlers = {
     onSetState,
     onEvent: vi.fn(),
+    onReady: vi.fn(),
     onCall: vi.fn(),
     onLog,
     onOpenLink: vi.fn(),
@@ -48,7 +49,9 @@ it("answers the page's ready with init, posts later state, and drops an event no
   );
 
   const frame = screen.getByTitle("Board");
-  await expect.element(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+  await expect
+    .element(frame)
+    .toHaveAttribute("sandbox", "allow-scripts allow-forms allow-downloads");
   await expect
     .element(screen.getByRole("alert"))
     .toHaveTextContent("canvas.json is not valid JSON.");
@@ -70,6 +73,7 @@ it("answers the page's ready with init, posts later state, and drops an event no
     text: expect.stringContaining('"unasked"'),
   });
   expect(handlers.onEvent).not.toHaveBeenCalled();
+  expect(handlers.onReady).toHaveBeenCalledTimes(1);
 
   await screen.rerender(
     <CanvasPanel
