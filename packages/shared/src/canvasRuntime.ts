@@ -142,6 +142,9 @@ export const CANVAS_RUNTIME_SCRIPT = `(function () {
           throw error;
         }
       });
+    },
+    copy: function (text) {
+      post({ type: "copy", text: String(text) });
     }
   };
   Object.defineProperty(canvas, "state", {
@@ -219,13 +222,32 @@ export const CANVAS_RUNTIME_SCRIPT = `(function () {
     consoleError.apply(console, arguments);
     log(Array.prototype.map.call(arguments, describe).join(" "));
   };
+  // Capturing, because a file that fails to load raises its error on the element, not the window.
   window.addEventListener("error", function (event) {
+    var target = event.target;
+    if (target && target !== window && target.tagName) {
+      var url = target.src || target.href;
+      var tag = String(target.tagName).toLowerCase();
+      if (url) log("Could not load " + String(url).replace(/^.*[/]api[/]canvas[/][^/]+[/]/, "./") + " (" + tag + ")");
+      else if (tag === "script") log("A module script could not load one of its imports. Check the import paths.");
+      return;
+    }
     var where = event.filename ? " (" + event.filename + ":" + event.lineno + ")" : "";
     log((event.error ? describe(event.error) : String(event.message)) + where);
-  });
+  }, true);
   window.addEventListener("unhandledrejection", function (event) {
     log("Unhandled rejection: " + describe(event.reason));
   });
+
+  // A form has nowhere to submit to. Page handlers run first; then the navigation is cancelled.
+  window.addEventListener("submit", function (event) {
+    event.preventDefault();
+  });
+  // No directive of the page's policy stops WebRTC, which would reach the network.
+  try {
+    delete window.RTCPeerConnection;
+    delete window.webkitRTCPeerConnection;
+  } catch (error) {}
 
   // The frame has nowhere to go: its sandbox blocks new windows and the wrapper's policy blocks
   // other pages. The panel opens http(s) links for the user; nothing else navigates.

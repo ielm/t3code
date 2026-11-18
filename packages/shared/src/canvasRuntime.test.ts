@@ -28,6 +28,7 @@ interface PageCanvas {
   setState(patch: unknown): void;
   send(event: string, payload?: unknown): void;
   call(name: string, args?: unknown): PromiseLike<unknown>;
+  copy(text: string): void;
 }
 
 type Listener = (event: Record<string, unknown>) => void;
@@ -321,6 +322,11 @@ describe("CANVAS_RUNTIME_SCRIPT", () => {
     page.pageConsole.error("failed", { code: 7 });
     page.dispatch("error", { message: "x is not defined", filename: "app.js", lineno: 12 });
     page.dispatch("unhandledrejection", { reason: "nope" });
+    // A file that failed to load: the folder's address carries a token, so only the path is kept.
+    page.dispatch("error", {
+      target: { tagName: "SCRIPT", src: "https://env.test/api/canvas/token/parts/gone.js" },
+    });
+    page.dispatch("error", { target: { tagName: "SCRIPT", src: "" } });
     page.dispatch("error", { message: "y".repeat(CANVAS_LOG_ENTRY_MAX_LENGTH * 2) });
 
     expect(page.consoleErrors).toHaveLength(1);
@@ -328,6 +334,8 @@ describe("CANVAS_RUNTIME_SCRIPT", () => {
       'failed {"code":7}',
       "x is not defined (app.js:12)",
       "Unhandled rejection: nope",
+      "Could not load ./parts/gone.js (script)",
+      "A module script could not load one of its imports. Check the import paths.",
       "y".repeat(CANVAS_LOG_ENTRY_MAX_LENGTH),
     ]);
     expect(logs().every((entry) => entry.level === "error")).toBe(true);

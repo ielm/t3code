@@ -119,16 +119,16 @@ function documentCsp(sources: ReadonlyArray<string>): string {
     `connect-src ${allowed}`,
     "worker-src blob:",
     "frame-src 'none'",
-    "webrtc 'block'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    "sandbox allow-scripts",
+    // Forms raise `submit` for the page's own handlers; `form-action` stops them going anywhere.
+    "sandbox allow-scripts allow-forms",
   ].join("; ");
 }
 
 function wrapperCsp(folderSource: string): string {
-  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${folderSource}; webrtc 'block'; sandbox allow-scripts`;
+  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${folderSource}; sandbox allow-scripts allow-forms`;
 }
 
 function wrapperDocument(entry: string): string {
@@ -136,7 +136,7 @@ function wrapperDocument(entry: string): string {
   return [
     '<!doctype html><meta charset="utf-8">',
     "<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>",
-    '<iframe id="canvas" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>',
+    '<iframe id="canvas" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe>',
     "<script>(function(){",
     'var frame=document.getElementById("canvas");',
     `frame.src=${JSON.stringify(entryUrl)}+location.search+location.hash;`,

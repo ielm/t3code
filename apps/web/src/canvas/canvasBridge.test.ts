@@ -191,6 +191,13 @@ describe("createCanvasBridge", () => {
     expect(
       bridge.receive({ t3canvas: v, type: "log", level: "error", text: "boom" }, context),
     ).toEqual({ type: "log", input: { level: "error", text: "boom" } });
+    // A copy needs the press but does not spend it: the event above already took this one.
+    const copy = { t3canvas: v, type: "copy", text: "abc" } as const;
+    expect(bridge.receive(copy, context)).toEqual({ type: "copy", text: "abc" });
+    expect(bridge.receive(copy, { ...context, gesture: idle() })).toMatchObject({
+      type: "log",
+      input: { level: "warning" },
+    });
   });
 
   it("takes the gesture from the host and returns the result under the call's id", () => {

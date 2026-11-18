@@ -80,7 +80,7 @@ const canvasRead = (capture: Capture | undefined) =>
             pageRevision: canvas.pageRevision,
             stateRevision: canvas.stateRevision,
           })),
-          saved: saved.map(({ path: _path, ...entry }) => entry),
+          saved,
         };
       }
       const target = { threadId, name: input.name };

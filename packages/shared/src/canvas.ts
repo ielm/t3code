@@ -14,6 +14,7 @@ export const CANVAS_BRIDGE_VERSION = 1;
 export const CANVAS_PAGE_GLOBAL = "canvas";
 export const CANVAS_LOG_MAX_ENTRIES = 50;
 export const CANVAS_LOG_ENTRY_MAX_LENGTH = 2000;
+const CANVAS_COPY_MAX_LENGTH = 1_000_000;
 
 const bridge = { t3canvas: Schema.Literal(CANVAS_BRIDGE_VERSION) };
 
@@ -36,6 +37,12 @@ export const CanvasPageMessage = Schema.Union([
     id: CanvasCallId,
     function: CanvasFunctionName,
     args: Schema.optional(Schema.Unknown),
+  }),
+  /** Text for the user's clipboard, which a sandboxed page cannot reach itself. */
+  Schema.Struct({
+    ...bridge,
+    type: Schema.Literal("copy"),
+    text: Schema.String.check(Schema.isMaxLength(CANVAS_COPY_MAX_LENGTH)),
   }),
   Schema.Struct({
     ...bridge,

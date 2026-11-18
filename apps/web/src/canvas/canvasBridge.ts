@@ -91,6 +91,7 @@ export type CanvasBridgeAction =
       /** The message to post back, or `undefined` when the page that asked is gone. */
       readonly settle: (outcome: CanvasCallOutcome) => CanvasHostMessage | undefined;
     }
+  | { readonly type: "copy"; readonly text: string }
   | { readonly type: "log"; readonly input: CanvasLogInput };
 
 /** The entry URL for one page revision. A fragment on `url` is replaced by `fragment`. */
@@ -218,6 +219,17 @@ export function createCanvasBridge(pageRevision: number, gate = createCanvasGest
                 : undefined,
           };
         }
+        // Not `take`: copying beside a send or a change function is one press doing one thing.
+        case "copy":
+          return context.gesture.active && context.gesture.focused
+            ? { type: "copy", text: message.text }
+            : {
+                type: "log",
+                input: {
+                  level: "warning",
+                  text: "Nothing was copied: canvas.copy only works from the user's click or key press in the canvas.",
+                },
+              };
         case "log":
           return { type: "log", input: { level: message.level, text: message.text } };
       }

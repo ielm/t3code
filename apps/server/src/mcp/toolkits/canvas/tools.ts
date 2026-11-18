@@ -56,16 +56,17 @@ const CANVAS_OPEN_DESCRIPTION = [
     `The same \`name\` reopens it and keeps its files. At most ${CANVAS_MAX_PER_THREAD} per thread.`,
   ],
   [
-    "Page global `canvas`: `state`, `onState(fn)`, `setState(patch)`, `send(event, payload)`, `await call(name, args)`.",
+    "Page global `canvas`: `state`, `onState(fn)`, `setState(patch)`, `send(event, payload)`, `await call(name, args)`, `copy(text)`.",
     "`send` reaches you as a message, so use it only for an explicit user action such as a button.",
     '`call` runs a function from `canvas.json`: `{"functions": {"name": {"command": ["cmd", "arg"], "kind": "read" | "change", "timeoutSeconds"?: n}}}`.',
-    "The command runs in the thread's workspace with no shell and no agent turn: `args` arrive as JSON on stdin, stdout is the result, `T3_CANVAS_DIR` is the canvas folder.",
+    "The command runs in the thread's workspace with no shell and no agent turn: `args` arrive as JSON on stdin, stdout is the result, and `$T3_CANVAS_DIR` in the command is the canvas folder, for a script kept there.",
     "`read` may be called any time; `change` and `send` only work from a user click or key press.",
     "A function that writes into the canvas folder reloads the page, so write elsewhere.",
   ],
   [
     "Plain semantic HTML is already styled and `html_render`'s theme variables are set.",
     "The page loads only files in its folder, and a saved canvas's at the relative URL `~lib/<scope>/<name>/parts/<file>`. No network.",
+    "Before you build charts, tables, diagrams or app-like UI, call `canvas_read` with no name: a saved canvas described as `LIB:` is a component library, with a `README.md` in its `path`.",
   ],
 ]
   .map((paragraph) => paragraph.join(" "))
@@ -150,7 +151,7 @@ export const CanvasReadTool = Tool.make("canvas_read", {
   failure: shared.failure,
   dependencies: shared.dependencies,
   description:
-    "Check a canvas after you change it: its state, functions, the user's recent actions, the page's recent errors and a screenshot. No `name`: this thread's open canvases and the saved ones `canvas_open` can start `from`.",
+    "Check a canvas after you change it: its state, functions, the user's recent actions, the page's recent errors and a screenshot. No `name`: this thread's open canvases and the saved ones `canvas_open` can start `from`, each with its folder `path`.",
   parameters: Schema.Struct({ name: Schema.optionalKey(Name) }),
   success: Schema.Union([
     Schema.Struct({
@@ -180,7 +181,7 @@ export const CanvasReadTool = Tool.make("canvas_read", {
     }),
     Schema.Struct({
       canvases: Schema.Array(Schema.Struct(CanvasRevisions)),
-      saved: Schema.Array(CanvasLibraryEntry),
+      saved: Schema.Array(Schema.Struct({ ...CanvasLibraryEntry.fields, path: Schema.String })),
     }),
   ]),
 })

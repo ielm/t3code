@@ -318,10 +318,7 @@ it.effect("reads one canvas, and without a name lists the open and the saved one
         { name: "plan", title: "plan", pageRevision: 3, stateRevision: 5 },
         { name: "board", title: "Board", pageRevision: 3, stateRevision: 2 },
       ],
-      saved: [
-        { scope: "project", name: "review", title: "Saved review", description: null },
-        { scope: "personal", name: "kit", title: "Saved kit", description: null },
-      ],
+      saved: [savedEntry("project", "review"), savedEntry("personal", "kit")],
     });
   }).pipe(Effect.provide(layer));
 });

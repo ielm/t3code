@@ -169,6 +169,14 @@ function CanvasFrame(props: CanvasPanelProps & { readonly url: string }) {
       case "log":
         props.onLog(action.input);
         return;
+      case "copy":
+        void navigator.clipboard.writeText(action.text).catch((cause: unknown) =>
+          props.onLog({
+            level: "warning",
+            text: `Nothing was copied: ${cause instanceof Error ? cause.message : String(cause)}`,
+          }),
+        );
+        return;
       case "call": {
         const settle = (outcome: CanvasCallOutcome) => {
           const result = action.settle(outcome);
@@ -197,8 +205,8 @@ function CanvasFrame(props: CanvasPanelProps & { readonly url: string }) {
       ref={frameRef}
       src={src}
       title={snapshot.title}
-      // Only allow-scripts: the opaque origin keeps the page out of the app's session.
-      sandbox="allow-scripts"
+      // No allow-same-origin: the opaque origin keeps the page out of the app's session.
+      sandbox="allow-scripts allow-forms"
       referrerPolicy="no-referrer"
       onLoad={() => {
         setLoaded(true);
