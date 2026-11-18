@@ -96,12 +96,17 @@ const harness = Effect.fn("harness")(function* (options?: { readonly manifest?: 
   yield* fileSystem.makeDirectory(workspace);
   yield* fileSystem.writeFileString(reportScript, REPORT_SCRIPT);
   yield* fileSystem.writeFileString(holdScript, HOLD_SCRIPT);
+  yield* fileSystem.writeFileString(
+    path.join(canvasDir, "own.mjs"),
+    'console.log("from the canvas folder")',
+  );
 
   const manifest: CanvasManifest = {
     title: "Board",
     functions: {
       report: { command: [node, reportScript], kind: "read" },
       text: { command: [node, "-e", "console.log('  plain text  ')"], kind: "read" },
+      own: { command: [node, "$T3_CANVAS_DIR/own.mjs"], kind: "read" },
       save: { command: [node, reportScript], kind: "change" },
       fail: {
         command: [node, "-e", "console.error('boom: ' + 'e'.repeat(3000)); process.exit(3)"],
@@ -230,6 +235,8 @@ describe("CanvasFunctions", () => {
         });
         expect(yield* call("report")).toMatchObject({ args: null });
         expect(yield* call("text")).toBe("plain text");
+        // No shell expands it, so the server names the folder for a script kept inside.
+        expect(yield* call("own")).toBe("from the canvas folder");
       }),
     ),
   );

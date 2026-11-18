@@ -46,6 +46,7 @@ export class CanvasFunctions extends Context.Service<
   }
 >()("t3/canvas/CanvasFunctions") {}
 
+const CANVAS_DIR_VARIABLE = "$T3_CANVAS_DIR";
 const STDERR_DETAIL_MAX_CHARS = 2000;
 // Keep a function that ignores SIGTERM from holding its concurrency slot.
 const FORCE_KILL_AFTER = "1 second";
@@ -73,8 +74,14 @@ const runFunction = Effect.fn("CanvasFunctions.runFunction")(function* (
     });
   const platformFailed = (cause: PlatformError.PlatformError) => failed(cause.reason._tag, cause);
 
+  // No shell expands it, and a function's own scripts live in a folder only the server can name.
+  const expand = (part: string) =>
+    part.replaceAll(CANVAS_DIR_VARIABLE, input.env.T3_CANVAS_DIR ?? CANVAS_DIR_VARIABLE);
   const [command, ...args] = input.declaration.command;
-  const resolved = yield* resolveSpawnCommand(command, args, { env: input.env, extendEnv: true });
+  const resolved = yield* resolveSpawnCommand(expand(command), args.map(expand), {
+    env: input.env,
+    extendEnv: true,
+  });
   // The resolver can run a Windows batch file only through cmd.exe, and a function gets no shell.
   if (resolved.shell) {
     return yield* failed(
