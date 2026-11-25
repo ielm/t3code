@@ -28,7 +28,11 @@ import { canvasEnvironment } from "~/state/canvas";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { canvasCommandFailure } from "./canvasCommands";
-import { type CanvasLauncherSavedItem, canvasLauncherItems } from "./canvasLibrary";
+import {
+  CANVAS_LIBRARY_SCOPE_LABELS,
+  type CanvasLauncherSavedItem,
+  canvasLauncherItems,
+} from "./canvasLibrary";
 import { canvasTabs } from "./canvasTabs";
 import { useCanvasThreadRef } from "./useCanvasThreadRef";
 
@@ -169,7 +173,9 @@ function ThreadCanvasLauncherGroup(props: {
               <MenuSubTrigger>
                 <LayoutDashboard />
                 <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
-                <MenuItemDetail>{messages(item.scopeLabel)}</MenuItemDetail>
+                <MenuItemDetail>
+                  {messages(CANVAS_LIBRARY_SCOPE_LABELS[item.entry.scope])}
+                </MenuItemDetail>
               </MenuSubTrigger>
               <MenuSubPopup>
                 <MenuItem disabled={!canOpenSaved} onClick={() => open(item)}>
@@ -222,7 +228,7 @@ function ThreadCanvasLauncherGroup(props: {
               <LayoutDashboard className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
               <span className="shrink-0 text-muted-foreground text-xs">
-                {messages(item.scopeLabel)}
+                {messages(CANVAS_LIBRARY_SCOPE_LABELS[item.entry.scope])}
               </span>
             </button>
             <Tooltip>

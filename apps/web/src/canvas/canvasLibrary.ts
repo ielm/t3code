@@ -53,7 +53,6 @@ export function freeCanvasName(name: string, taken: ReadonlySet<string>): string
 
 export interface CanvasLauncherSavedItem {
   readonly entry: CanvasLibraryEntry;
-  readonly scopeLabel: string;
   /** The name to open under when the thread already has a canvas with the saved name. */
   readonly openAs: CanvasName | undefined;
 }
@@ -77,7 +76,6 @@ export function canvasLauncherItems(input: {
       const name = freeCanvasName(entry.name, taken);
       return {
         entry,
-        scopeLabel: CANVAS_LIBRARY_SCOPE_LABELS[entry.scope],
         openAs: name !== entry.name && isCanvasName(name) ? name : undefined,
       };
     }),

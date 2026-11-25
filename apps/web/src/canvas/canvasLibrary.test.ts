@@ -73,7 +73,7 @@ describe("canvasLauncherItems", () => {
     ).toEqual([]);
   });
 
-  it("labels saved canvases by scope and renames one whose name the thread uses", () => {
+  it("lists saved canvases and renames one whose name the thread uses", () => {
     const library = [
       entry("project", "board", "Team board"),
       entry("project", "review"),
@@ -83,9 +83,9 @@ describe("canvasLauncherItems", () => {
     expect(
       canvasLauncherItems({ canvases, tabNames: new Set(["board", "plan"]), library }).saved,
     ).toEqual([
-      { entry: library[0], scopeLabel: "Project", openAs: "board-2" },
-      { entry: library[1], scopeLabel: "Project", openAs: undefined },
-      { entry: library[2], scopeLabel: "Personal", openAs: "plan-2" },
+      { entry: library[0], openAs: "board-2" },
+      { entry: library[1], openAs: undefined },
+      { entry: library[2], openAs: "plan-2" },
     ]);
   });
 });
