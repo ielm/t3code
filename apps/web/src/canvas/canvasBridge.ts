@@ -251,6 +251,7 @@ export function createCanvasBridge(pageRevision: number, gate = createCanvasGest
                 type: "log",
                 input: {
                   level: "warning",
+                  // oxlint-disable-next-line t3code/no-untranslated-copy -- a diagnostic the agent reads
                   text: "Nothing was copied: canvas.copy only works from the user's click or key press in the canvas.",
                 },
               };

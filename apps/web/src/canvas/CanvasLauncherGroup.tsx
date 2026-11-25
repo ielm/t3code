@@ -4,6 +4,7 @@ import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime"
 import type { CanvasLibraryEntry, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { LayoutDashboard, Trash2Icon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -18,6 +19,7 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "~/components/ui/menu";
+import { m } from "~/i18n/messages";
 import { toastManager } from "~/components/ui/toast";
 import { stackedThreadToast } from "~/components/ui/toastHelpers";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -26,11 +28,7 @@ import { canvasEnvironment } from "~/state/canvas";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { canvasCommandFailure } from "./canvasCommands";
-import {
-  CANVAS_LIBRARY_NAMES,
-  type CanvasLauncherSavedItem,
-  canvasLauncherItems,
-} from "./canvasLibrary";
+import { type CanvasLauncherSavedItem, canvasLauncherItems } from "./canvasLibrary";
 import { canvasTabs } from "./canvasTabs";
 import { useCanvasThreadRef } from "./useCanvasThreadRef";
 
@@ -81,6 +79,8 @@ function ThreadCanvasLauncherGroup(props: {
   );
   const [library, setLibrary] = useState<ReadonlyArray<CanvasLibraryEntry>>([]);
   const [busy, setBusy] = useState(false);
+  const gt = useGT();
+  const messages = useMessages();
 
   const loadLibrary = useEffectEvent(() => {
     void listLibrary({ environmentId, input: { threadId } }).then((result) => {
@@ -120,7 +120,7 @@ function ThreadCanvasLauncherGroup(props: {
     }).then((result) => {
       setBusy(false);
       if (isAtomCommandInterrupted(result)) return;
-      if (result._tag === "Failure") reportFailure("Canvas not opened", result.cause);
+      if (result._tag === "Failure") reportFailure(m(msg("Canvas not opened")), result.cause);
       else openTab(result.value);
     });
   };
@@ -133,14 +133,17 @@ function ThreadCanvasLauncherGroup(props: {
       setBusy(false);
       if (isAtomCommandInterrupted(result)) return;
       if (result._tag === "Failure") {
-        reportFailure("Canvas not removed", result.cause);
+        reportFailure(m(msg("Canvas not removed")), result.cause);
         return;
       }
       setLibrary((current) => current.filter((other) => libraryKey(other) !== libraryKey(entry)));
       toastManager.add(
         stackedThreadToast({
           type: "success",
-          title: `Canvas removed from ${CANVAS_LIBRARY_NAMES[entry.scope]}`,
+          title:
+            entry.scope === "personal"
+              ? m(msg("Canvas removed from your personal library"))
+              : m(msg("Canvas removed from the project library")),
           description: entry.name,
         }),
       );
@@ -152,7 +155,9 @@ function ThreadCanvasLauncherGroup(props: {
       <>
         <MenuSeparator />
         <MenuGroup>
-          <MenuGroupLabel>Canvases</MenuGroupLabel>
+          <MenuGroupLabel>
+            <T>Canvases</T>
+          </MenuGroupLabel>
           {untabbed.map((canvas) => (
             <MenuItem key={canvas.name} onClick={() => openTab(canvas)}>
               <LayoutDashboard />
@@ -164,18 +169,18 @@ function ThreadCanvasLauncherGroup(props: {
               <MenuSubTrigger>
                 <LayoutDashboard />
                 <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
-                <MenuItemDetail>{item.scopeLabel}</MenuItemDetail>
+                <MenuItemDetail>{messages(item.scopeLabel)}</MenuItemDetail>
               </MenuSubTrigger>
               <MenuSubPopup>
                 <MenuItem disabled={!canOpenSaved} onClick={() => open(item)}>
-                  Open
+                  <T context="verb, opens a saved canvas">Open</T>
                 </MenuItem>
                 <MenuItem
                   variant="destructive"
                   disabled={!canRemoveSaved}
                   onClick={() => remove(item)}
                 >
-                  Remove from library
+                  <T>Remove from library</T>
                 </MenuItem>
               </MenuSubPopup>
             </MenuSub>
@@ -186,8 +191,10 @@ function ThreadCanvasLauncherGroup(props: {
   }
 
   return (
-    <section aria-label="Canvases" className="mt-4 flex flex-col gap-0.5">
-      <h4 className="px-2.5 pb-1 font-medium text-muted-foreground text-xs">Canvases</h4>
+    <section aria-label={gt("Canvases")} className="mt-4 flex flex-col gap-0.5">
+      <h4 className="px-2.5 pb-1 font-medium text-muted-foreground text-xs">
+        <T>Canvases</T>
+      </h4>
       {untabbed.map((canvas) => (
         <button
           key={canvas.name}
@@ -200,7 +207,10 @@ function ThreadCanvasLauncherGroup(props: {
         </button>
       ))}
       {saved.map((item) => {
-        const removeLabel = `Remove ${item.entry.title} from ${CANVAS_LIBRARY_NAMES[item.entry.scope]}`;
+        const removeLabel =
+          item.entry.scope === "personal"
+            ? gt("Remove {title} from your personal library", { title: item.entry.title })
+            : gt("Remove {title} from the project library", { title: item.entry.title });
         return (
           <div key={libraryKey(item.entry)} className="flex items-center gap-1">
             <button
@@ -211,7 +221,9 @@ function ThreadCanvasLauncherGroup(props: {
             >
               <LayoutDashboard className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{item.entry.title}</span>
-              <span className="shrink-0 text-muted-foreground text-xs">{item.scopeLabel}</span>
+              <span className="shrink-0 text-muted-foreground text-xs">
+                {messages(item.scopeLabel)}
+              </span>
             </button>
             <Tooltip>
               <TooltipTrigger
@@ -227,7 +239,9 @@ function ThreadCanvasLauncherGroup(props: {
               >
                 <Trash2Icon className="size-3.5" />
               </TooltipTrigger>
-              <TooltipPopup>Remove from library</TooltipPopup>
+              <TooltipPopup>
+                <T>Remove from library</T>
+              </TooltipPopup>
             </Tooltip>
           </div>
         );

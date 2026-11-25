@@ -2,12 +2,14 @@ import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { msg, T } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { toastManager } from "~/components/ui/toast";
 import { stackedThreadToast } from "~/components/ui/toastHelpers";
 import { environmentCatalog } from "~/connection/catalog";
+import { m } from "~/i18n/messages";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { readLocalApi } from "~/localApi";
 import { canvasEnvironment, canvasSnapshotAtom } from "~/state/canvas";
@@ -83,7 +85,10 @@ export default function CanvasSurface(props: {
       const url = resolveCanvasUrl(signedFor, result.value.url);
       setUrlState(
         url === null
-          ? { _tag: "Failed", message: "The environment returned an unusable canvas address." }
+          ? {
+              _tag: "Failed",
+              message: m(msg("The environment returned an unusable canvas address.")),
+            }
           : {
               _tag: "Minted",
               minted: { origin: signedFor, url, expiresAt: Date.parse(result.value.expiresAt) },
@@ -121,12 +126,17 @@ export default function CanvasSurface(props: {
     return () => clearTimeout(timer);
   }, [minted, origin, pageRevision]);
 
-  if (snapshot === null) return <CanvasPlaceholder>Loading canvas…</CanvasPlaceholder>;
+  if (snapshot === null)
+    return (
+      <CanvasPlaceholder>
+        <T>Loading canvas…</T>
+      </CanvasPlaceholder>
+    );
   const url = minted !== null && minted.origin === origin ? minted.url : null;
   if (url === null) {
     return (
       <CanvasPlaceholder>
-        {urlState?._tag === "Failed" ? urlState.message : "Loading canvas…"}
+        {urlState?._tag === "Failed" ? urlState.message : <T>Loading canvas…</T>}
       </CanvasPlaceholder>
     );
   }
@@ -146,7 +156,7 @@ export default function CanvasSurface(props: {
             toastManager.add(
               stackedThreadToast({
                 type: "error",
-                title: "Canvas action not sent",
+                title: m(msg("Canvas action not sent")),
                 description: failure.message,
               }),
             );
@@ -193,7 +203,7 @@ export default function CanvasSurface(props: {
                 toastManager.add(
                   stackedThreadToast({
                     type: "error",
-                    title: "Canvas functions not enabled",
+                    title: m(msg("Canvas functions not enabled")),
                     description: canvasCommandFailure(result.cause).message,
                   }),
                 );

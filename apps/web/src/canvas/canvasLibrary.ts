@@ -10,8 +10,10 @@ import {
   type CanvasSnapshot,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
 
 import type { StackedThreadToastOptions } from "~/components/ui/toastHelpers";
+import { m } from "~/i18n/messages";
 
 import { canvasCommandFailure } from "./canvasCommands";
 
@@ -19,22 +21,22 @@ const CANVAS_NAME_MAX_LENGTH = 64;
 
 export const isCanvasName = Schema.is(CanvasName);
 
+/** Marked messages; resolve one where it renders. */
 export const CANVAS_LIBRARY_SCOPE_LABELS: Readonly<Record<CanvasLibraryScope, string>> = {
-  project: "Project",
-  personal: "Personal",
-};
-
-export const CANVAS_LIBRARY_NAMES: Readonly<Record<CanvasLibraryScope, string>> = {
-  project: "the project library",
-  personal: "your personal library",
+  project: msg("Project", { $context: "a canvas library shared with the project" }),
+  personal: msg("Personal", { $context: "a canvas library of the user's own" }),
 };
 
 /** Why a typed name cannot be a canvas folder name, or `null` when it can. */
 export function canvasNameIssue(name: string): string | null {
-  if (name === "") return "Enter a name.";
+  if (name === "") return m(msg("Enter a name."));
   return isCanvasName(name)
     ? null
-    : "Use lowercase letters, digits and hyphens, starting with a letter or digit, up to 64 characters.";
+    : m(
+        msg(
+          "Use lowercase letters, digits and hyphens, starting with a letter or digit, up to 64 characters.",
+        ),
+      );
 }
 
 /** `name` when the thread has no canvas called that, otherwise the first free `name-2`, `name-3`, … */
@@ -125,12 +127,19 @@ export function canvasSaveToast(outcome: CanvasSaveOutcome): StackedThreadToastO
     case "interrupted":
       return null;
     case "failed":
-      return { type: "error", title: "Canvas not saved", description: outcome.message };
+      return { type: "error", title: m(msg("Canvas not saved")), description: outcome.message };
     case "saved": {
-      const library = CANVAS_LIBRARY_NAMES[outcome.entry.scope];
+      const personal = outcome.entry.scope === "personal";
+      const title = outcome.replaced
+        ? personal
+          ? m(msg("Canvas replaced in your personal library"))
+          : m(msg("Canvas replaced in the project library"))
+        : personal
+          ? m(msg("Canvas saved to your personal library"))
+          : m(msg("Canvas saved to the project library"));
       return {
         type: "success",
-        title: `Canvas ${outcome.replaced ? "replaced in" : "saved to"} ${library}`,
+        title,
         description: outcome.entry.name,
       };
     }

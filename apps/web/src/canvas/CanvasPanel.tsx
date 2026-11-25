@@ -1,6 +1,7 @@
 import type { CanvasSnapshot, CanvasStatePatch } from "@t3tools/contracts";
 import type { CanvasHostMessage } from "@t3tools/shared/canvas";
 import { htmlRenderThemeFragment, htmlRenderThemeMessage } from "@t3tools/shared/htmlRender";
+import { T, useGT } from "gt-react";
 import { ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
@@ -78,28 +79,35 @@ function CanvasFunctionsNotice(props: {
 }) {
   const { functions, onTrustFunctions } = props;
   const [enabling, setEnabling] = useState(false);
+  const gt = useGT();
   return (
     <div className="shrink-0 p-2">
       <Alert variant="warning">
         <ShieldAlertIcon />
-        <AlertTitle>This canvas's functions are off</AlertTitle>
+        <AlertTitle>
+          <T>This canvas's functions are off</T>
+        </AlertTitle>
         <AlertDescription>
           <p>
-            It came from the project library, so its commands came with the repository and not from
-            you or your agent. Enabling them lets this page run on the environment's machine:
+            <T>
+              It came from the project library, so its commands came with the repository and not
+              from you or your agent. Enabling them lets this page run on the environment's machine:
+            </T>
           </p>
           <ul className="flex flex-col gap-0.5">
             {functions.map((declared) => (
               <li key={declared.name}>
                 <code className="font-mono">{declared.name}</code>{" "}
                 {declared.kind === "read"
-                  ? "(read: runs whenever the page asks)"
-                  : "(change: runs when you click or press a key in the canvas)"}
+                  ? gt("(read: runs whenever the page asks)")
+                  : gt("(change: runs when you click or press a key in the canvas)")}
               </li>
             ))}
           </ul>
           {onTrustFunctions === null ? (
-            <p>This connection is not allowed to run commands, so it cannot enable them.</p>
+            <p>
+              <T>This connection is not allowed to run commands, so it cannot enable them.</T>
+            </p>
           ) : null}
         </AlertDescription>
         <AlertAction>
@@ -113,7 +121,7 @@ function CanvasFunctionsNotice(props: {
               void onTrustFunctions().finally(() => setEnabling(false));
             }}
           >
-            Enable functions
+            <T>Enable functions</T>
           </Button>
         </AlertAction>
       </Alert>
@@ -181,6 +189,7 @@ function CanvasFrame(props: CanvasPanelProps & { readonly url: string }) {
         void navigator.clipboard.writeText(action.text).catch((cause: unknown) =>
           props.onLog({
             level: "warning",
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- a diagnostic the agent reads
             text: `Nothing was copied: ${cause instanceof Error ? cause.message : String(cause)}`,
           }),
         );

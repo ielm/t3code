@@ -2,6 +2,9 @@ import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { CanvasError, type CanvasCallResult } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
+
+import { m } from "~/i18n/messages";
 
 import type { CanvasCallOutcome } from "./canvasBridge";
 
@@ -20,7 +23,7 @@ export function canvasCommandFailure(cause: Cause.Cause<unknown>): {
     message:
       error instanceof Error && error.message.trim() !== ""
         ? error.message
-        : "The environment request failed.",
+        : m(msg("The environment request failed.")),
   };
 }
 
