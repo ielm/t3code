@@ -373,4 +373,6 @@ export const layerRoute = HttpRouter.add(
       ifNoneMatch: request.headers["if-none-match"],
     });
   }),
+  // The signed token is in the path; spans and request logs record it as REDACTED.
+  { redactedParams: ["*"] },
 );
