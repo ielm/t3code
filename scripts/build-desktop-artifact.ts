@@ -1865,6 +1865,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
   repoRoot: string,
   appVersion: string,
   verbose: boolean,
+  extraEnv?: Readonly<Record<string, string>>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1890,7 +1891,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             cwd: repoRoot,
             shell: spawnCommand.shell,
-            env: { APP_VERSION: appVersion },
+            env: { ...extraEnv, APP_VERSION: appVersion },
             extendEnv: true,
           }),
           { label: "vp run build:desktop", verbose },
@@ -1923,8 +1924,16 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
 });
 
 export const buildDesktopBundles = Effect.fn("buildDesktopBundles")(
-  (repoRoot: string, appVersion: string, verbose: boolean) =>
-    withDesktopBuildLock(repoRoot, buildDesktopBundlesUnlocked(repoRoot, appVersion, verbose)),
+  (
+    repoRoot: string,
+    appVersion: string,
+    verbose: boolean,
+    extraEnv?: Readonly<Record<string, string>>,
+  ) =>
+    withDesktopBuildLock(
+      repoRoot,
+      buildDesktopBundlesUnlocked(repoRoot, appVersion, verbose, extraEnv),
+    ),
 );
 
 const desktopBuildProbeSucceeds = Effect.fn("desktopBuildProbeSucceeds")(function* (

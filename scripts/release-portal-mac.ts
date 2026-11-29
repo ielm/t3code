@@ -590,7 +590,9 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     yield* Effect.log(
       `[portal-mac] Building shared web/server/desktop bundles (${validatedVersion})...`,
     );
-    yield* buildDesktopBundles(repoRoot, validatedVersion, input.verbose);
+    yield* buildDesktopBundles(repoRoot, validatedVersion, input.verbose, {
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: signing.updateRepository,
+    });
   }
 
   const stageRoot = yield* fs.makeTempDirectoryScoped({
@@ -660,6 +662,16 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     },
   )).stdout.trim();
 
+  const releaseNotes = [
+    `## Download Portal ${validatedVersion}`,
+    "",
+    "- **Mac (Apple Silicon — M1 / M2 / M3 / M4):** download `Portal-${validatedVersion}-arm64.dmg`, double-click it, and drag **Portal** into **Applications**.",
+    "- **Mac (Intel):** download `Portal-${validatedVersion}-x64.dmg`, double-click it, and drag **Portal** into **Applications**.",
+    "- **Windows (x64):** download `Portal-${validatedVersion}-x64.exe` and double-click it. If Windows SmartScreen appears, click **More info → Run anyway**.",
+    "",
+    "Mac builds are signed and notarized by Apple. Once installed, Portal checks this repository for updates automatically.",
+  ].join("\n");
+
   const ghArgs = [
     "release",
     "create",
@@ -669,10 +681,11 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     signing.updateRepository,
     "--target",
     headSha,
+    "--latest",
     "--title",
     `${EXPECTED_PRODUCT_NAME} ${validatedVersion}`,
     "--notes",
-    `Portal ${validatedVersion} for macOS (Apple Silicon and Intel). Windows installer is attached automatically by the portal-windows workflow.`,
+    releaseNotes,
   ];
 
   if (input.dryRun) {
