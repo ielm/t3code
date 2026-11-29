@@ -157,6 +157,7 @@ const setup = Effect.fn("setup")(function* (
       open: unused,
       openFrom: unused,
       close: unused,
+      removeThread: unused,
       get: (target) =>
         target.name === name ? Effect.succeed({ snapshot, path: canvasDir }) : Effect.fail(missing),
       patchState: unused,

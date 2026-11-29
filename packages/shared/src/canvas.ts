@@ -109,14 +109,17 @@ export type CanvasHostMessage =
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const UNSAFE_PATCH_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 /** JSON Merge Patch (RFC 7386). Returns a new object; neither argument is mutated. */
 export function applyCanvasStatePatch(state: CanvasState, patch: CanvasStatePatch): CanvasState {
   const next: Record<string, unknown> = { ...state };
   for (const [key, value] of Object.entries(patch)) {
+    if (UNSAFE_PATCH_KEYS.has(key)) continue;
     if (value === null) {
       delete next[key];
     } else if (isPlainObject(value)) {
-      const current = next[key];
+      const current = Object.hasOwn(next, key) ? next[key] : undefined;
       next[key] = applyCanvasStatePatch(isPlainObject(current) ? current : {}, value);
     } else {
       next[key] = value;

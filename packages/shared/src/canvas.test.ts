@@ -22,6 +22,15 @@ describe("applyCanvasStatePatch", () => {
   it("replaces a scalar with an object when the patch holds an object", () => {
     expect(applyCanvasStatePatch({ a: 1 }, { a: { b: null, c: 2 } })).toEqual({ a: { c: 2 } });
   });
+
+  it("ignores prototype-polluting keys", () => {
+    const patch = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":{"x":1},"safe":1}',
+    );
+    const next = applyCanvasStatePatch({}, patch);
+    expect(next).toEqual({ safe: 1 });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });
 
 describe("decodeCanvasPageMessage", () => {

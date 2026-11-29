@@ -19,7 +19,6 @@ import * as CanvasThreadPort from "./CanvasThreadPort.ts";
  * references again and reuse the instances built here.
  */
 export const layer = Layer.mergeAll(
-  CanvasDiagnostics.layer,
   CanvasFunctions.layer,
   CanvasScreenshot.layer.pipe(
     Layer.provide(CanvasFunctions.layer),
@@ -29,6 +28,7 @@ export const layer = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(CanvasHttp.layer),
   Layer.provideMerge(CanvasService.layer),
+  Layer.provideMerge(CanvasDiagnostics.layer),
   Layer.provideMerge(CanvasLibrary.layer),
   Layer.provide(Layer.merge(CanvasStore.layer, CanvasThreadPort.layer)),
 );

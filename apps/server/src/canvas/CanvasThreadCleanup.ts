@@ -15,13 +15,8 @@ const make = Effect.gen(function* () {
 
   const removeThread = Effect.fn("CanvasThreadCleanup.removeThread")(
     function* (threadId: ThreadId) {
-      // Closing through the service first drops the live canvases and tells clients that show them.
-      const names = yield* store.list(threadId);
-      yield* Effect.forEach(
-        names,
-        (name) => canvases.close({ threadId, name }).pipe(Effect.ignore),
-        { discard: true },
-      );
+      // Dropping live state first releases watchers, tells clients, and frees in-memory maps before removing files.
+      yield* canvases.removeThread(threadId);
       yield* store.removeThread(threadId);
     },
     (effect, threadId) =>

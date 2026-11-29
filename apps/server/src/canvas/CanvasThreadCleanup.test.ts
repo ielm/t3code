@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as CanvasDiagnostics from "./CanvasDiagnostics.ts";
 import * as CanvasLibrary from "./CanvasLibrary.ts";
 import * as CanvasService from "./CanvasService.ts";
 import * as CanvasStore from "./CanvasStore.ts";
@@ -28,6 +29,7 @@ const layerTest = (
 ) =>
   CanvasThreadCleanup.layer.pipe(
     Layer.provideMerge(CanvasService.layer),
+    Layer.provideMerge(CanvasDiagnostics.layer),
     Layer.provideMerge(
       Layer.effect(
         CanvasStore.CanvasStore,
@@ -67,11 +69,26 @@ it.effect("removes a deleted thread's canvases and leaves other threads alone", 
 
     yield* Effect.gen(function* () {
       const canvases = yield* CanvasService.CanvasService;
+      const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
       const store = yield* CanvasStore.CanvasStore;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const opened = yield* canvases.open({ threadId: deleted, name });
       yield* canvases.open({ threadId: kept, name });
+      yield* diagnostics.record({
+        threadId: deleted,
+        name,
+        pageRevision: 0,
+        level: "error",
+        text: "stale",
+      });
+      yield* diagnostics.record({
+        threadId: kept,
+        name,
+        pageRevision: 0,
+        level: "error",
+        text: "kept",
+      });
 
       yield* Queue.offerAll(events, [
         event("thread.archived", kept),
@@ -83,6 +100,8 @@ it.effect("removes a deleted thread's canvases and leaves other threads alone", 
       const reopened = yield* canvases.get({ threadId: deleted, name }).pipe(Effect.flip);
       expect(reopened.reason).toBe("not-found");
       expect(yield* store.list(kept)).toEqual([name]);
+      expect((yield* diagnostics.recent({ threadId: deleted, name })).entries).toEqual([]);
+      expect((yield* diagnostics.recent({ threadId: kept, name })).entries).toHaveLength(1);
     }).pipe(Effect.provide(layerTest(events, removed)));
   }),
 );

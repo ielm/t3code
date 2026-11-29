@@ -26,6 +26,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../config.ts";
+import * as CanvasDiagnostics from "./CanvasDiagnostics.ts";
 import * as CanvasLibrary from "./CanvasLibrary.ts";
 import * as CanvasService from "./CanvasService.ts";
 import * as CanvasStore from "./CanvasStore.ts";
@@ -52,6 +53,7 @@ const makeHarness = Effect.gen(function* () {
   const states = new Map<string, CanvasStore.CanvasPersistedState>();
   const changeQueues = new Map<string, Queue.Queue<CanvasStore.CanvasFolder>>();
   const delivered: Array<string> = [];
+  const lifecycleEvents: Array<string> = [];
   let ids = 0;
 
   const changesOf = Effect.fnUntraced(function* (target: CanvasStore.CanvasTarget) {
@@ -90,7 +92,14 @@ const makeHarness = Effect.gen(function* () {
           .filter((folder) => folder.threadId === thread)
           .map((folder) => folder.name),
       ),
-    changes: (target) => Stream.unwrap(Effect.map(changesOf(target), Stream.fromQueue)),
+    changes: (target) =>
+      Stream.unwrap(Effect.map(changesOf(target), Stream.fromQueue)).pipe(
+        Stream.ensuring(
+          Effect.sync(() => {
+            lifecycleEvents.push(`watch-stop:${keyOf(target)}`);
+          }),
+        ),
+      ),
     resolveFile: (input) => Effect.succeed(path.join(folderPath(input), input.path)),
     readState: (target) => Effect.sync(() => states.get(keyOf(target)) ?? null),
     writeState: ({ state, stateRevision, revealId, functionsBlocked, ...target }) =>
@@ -103,6 +112,7 @@ const makeHarness = Effect.gen(function* () {
         });
       }),
     remove: Effect.fnUntraced(function* (target) {
+      lifecycleEvents.push(`remove:${keyOf(target)}`);
       yield* fs.remove(folderPath(target), { recursive: true, force: true }).pipe(Effect.orDie);
       folders.delete(keyOf(target));
       states.delete(keyOf(target));
@@ -125,6 +135,7 @@ const makeHarness = Effect.gen(function* () {
   });
 
   const layer = CanvasService.layer.pipe(
+    Layer.provideMerge(CanvasDiagnostics.layer),
     Layer.provide(CanvasLibrary.layer),
     Layer.provide(ServerConfig.layerTest(process.cwd(), path.join(root, "home"))),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
@@ -178,6 +189,7 @@ const makeHarness = Effect.gen(function* () {
     folders,
     states,
     delivered,
+    lifecycleEvents,
     fs,
     path,
     folderPath,
@@ -806,4 +818,62 @@ it.effect("a wait that times out or is interrupted leaves no waiter behind", () 
       ).toBe("not-found");
     }).pipe(Effect.provide(harness.layer));
   }),
+);
+
+it.effect("stops watching before removing files and clears diagnostics on close", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness;
+    yield* Effect.gen(function* () {
+      const canvases = yield* CanvasService.CanvasService;
+      const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
+      yield* canvases.open(board);
+      yield* diagnostics.record({
+        ...board,
+        pageRevision: 0,
+        level: "error",
+        text: "boom",
+      });
+      // Let the forked watcher fiber subscribe before closing.
+      yield* Effect.yieldNow;
+      yield* canvases.close(board);
+
+      expect(harness.lifecycleEvents).toEqual([
+        `watch-stop:${keyOf(board)}`,
+        `remove:${keyOf(board)}`,
+      ]);
+      expect((yield* diagnostics.recent(board)).entries).toEqual([]);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect(
+  "removeThread stops watchers, notifies subscribers, ends waits, and clears diagnostics",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        const canvases = yield* CanvasService.CanvasService;
+        const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
+        yield* canvases.open(board);
+        yield* diagnostics.record({
+          ...board,
+          pageRevision: 0,
+          level: "error",
+          text: "stale",
+        });
+        const items = yield* follow(threadId);
+        yield* Queue.take(items);
+        const wait = yield* canvases
+          .waitForEvent({ threadId, timeout: Duration.minutes(1) })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.yieldNow;
+
+        yield* canvases.removeThread(threadId);
+
+        expect(harness.lifecycleEvents).toEqual([`watch-stop:${keyOf(board)}`]);
+        expect(yield* Queue.take(items)).toEqual({ _tag: "removed", threadId, name: "board" });
+        expect(Option.isNone(yield* Fiber.join(wait))).toBe(true);
+        expect((yield* diagnostics.recent(board)).entries).toEqual([]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );

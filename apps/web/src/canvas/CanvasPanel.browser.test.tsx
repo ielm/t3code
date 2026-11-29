@@ -93,3 +93,35 @@ it("answers the page's ready with init, posts later state, and drops an event no
     }),
   );
 });
+
+it("hides the blocked-functions notice when a project canvas declares no functions", async () => {
+  const handlers = {
+    onSetState: vi.fn(),
+    onEvent: vi.fn(),
+    onReady: vi.fn(),
+    onCall: vi.fn(),
+    onLog: vi.fn(),
+    onOpenLink: vi.fn(),
+    onTrustFunctions: vi.fn(async () => undefined),
+  };
+  const { manifestIssue: _manifestIssue, ...cleanSnapshot } = snapshot;
+  await using screen = await render(
+    <CanvasPanel
+      snapshot={{ ...cleanSnapshot, functions: [], functionsBlocked: true }}
+      url={null}
+      {...handlers}
+    />,
+  );
+
+  expect(screen.getByRole("alert").query()).toBeNull();
+
+  await screen.rerender(
+    <CanvasPanel
+      snapshot={{ ...cleanSnapshot, functionsBlocked: true }}
+      url={null}
+      {...handlers}
+    />,
+  );
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByText("This canvas's functions are off")).toBeVisible();
+});

@@ -36,6 +36,7 @@ import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as CanvasDiagnostics from "./CanvasDiagnostics.ts";
 import * as CanvasLibrary from "./CanvasLibrary.ts";
 import * as CanvasStore from "./CanvasStore.ts";
 import * as CanvasThreadPort from "./CanvasThreadPort.ts";
@@ -80,6 +81,8 @@ export class CanvasService extends Context.Service<
     readonly trustFunctions: (target: CanvasTarget) => Effect.Effect<CanvasSnapshot, CanvasError>;
     /** Removes the canvas from every client and deletes its folder and state. */
     readonly close: (target: CanvasTarget) => Effect.Effect<void, CanvasError>;
+    /** Drops a deleted thread's live canvases, watchers, waiters, and diagnostics from memory. */
+    readonly removeThread: (threadId: ThreadId) => Effect.Effect<void>;
     readonly get: (target: CanvasTarget) => Effect.Effect<CanvasOpened, CanvasError>;
     /** Merges a JSON Merge Patch into the state. Agent and page writes share this path. */
     readonly patchState: (
@@ -185,6 +188,7 @@ const requireLive = (thread: ThreadCanvases, target: CanvasTarget) => {
 const make = Effect.gen(function* () {
   const store = yield* CanvasStore.CanvasStore;
   const library = yield* CanvasLibrary.CanvasLibrary;
+  const diagnostics = yield* CanvasDiagnostics.CanvasDiagnostics;
   const port = yield* CanvasThreadPort.CanvasThreadPort;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -401,10 +405,23 @@ const make = Effect.gen(function* () {
       yield* withThread(target.threadId, (thread) =>
         Effect.gen(function* () {
           const live = yield* requireLive(thread, target);
-          yield* store.remove(target);
+          // Stop watching before removing so OS directory handles (notably on Windows) are released first.
           yield* Fiber.interrupt(live.watcher);
+          yield* store.remove(target).pipe(
+            Effect.onError(() =>
+              watch(thread, target).pipe(
+                Effect.tap((watcher) =>
+                  Effect.sync(() => {
+                    thread.canvases.set(target.name, { ...live, watcher });
+                  }),
+                ),
+                Effect.ignore,
+              ),
+            ),
+          );
           thread.canvases.delete(target.name);
           thread.closedPageRevisions.set(target.name, live.pageRevision);
+          yield* diagnostics.clear(target);
           // Left waiting, it would take the first event of a canvas recreated under this name.
           for (const waiter of thread.waiters) {
             if (waiter.name !== target.name) continue;
@@ -420,6 +437,37 @@ const make = Effect.gen(function* () {
       );
     },
   );
+
+  const removeThread: CanvasService["Service"]["removeThread"] = Effect.fn(
+    "CanvasService.removeThread",
+  )(function* (threadId) {
+    const thread = threads.get(threadId);
+    if (thread === undefined) {
+      yield* diagnostics.clearThread(threadId);
+      return;
+    }
+    yield* thread.lock.withPermits(1)(
+      Effect.gen(function* () {
+        if (threads.get(threadId) !== thread) return;
+        for (const live of thread.canvases.values()) {
+          yield* Fiber.interrupt(live.watcher);
+          yield* PubSub.publish(thread.items, {
+            _tag: "removed",
+            threadId,
+            name: live.folder.name,
+          });
+        }
+        thread.canvases.clear();
+        thread.closedPageRevisions.clear();
+        for (const waiter of thread.waiters) {
+          thread.waiters.delete(waiter);
+          Deferred.doneUnsafe(waiter.event, Effect.succeedNone);
+        }
+        threads.delete(threadId);
+        yield* diagnostics.clearThread(threadId);
+      }).pipe(Effect.uninterruptible),
+    );
+  });
 
   const get: CanvasService["Service"]["get"] = Effect.fn("CanvasService.get")(function* (target) {
     const live = yield* withThread(target.threadId, (thread) => requireLive(thread, target));
@@ -587,6 +635,7 @@ const make = Effect.gen(function* () {
     open,
     openFrom,
     close,
+    removeThread,
     get,
     patchState,
     trustFunctions,

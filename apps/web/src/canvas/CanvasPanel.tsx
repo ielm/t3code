@@ -55,7 +55,7 @@ export function CanvasPanel(props: CanvasPanelProps) {
           </Alert>
         </div>
       )}
-      {snapshot.functionsBlocked === true ? (
+      {snapshot.functionsBlocked === true && snapshot.functions.length > 0 ? (
         <CanvasFunctionsNotice
           functions={snapshot.functions}
           onTrustFunctions={props.onTrustFunctions}
