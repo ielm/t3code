@@ -1,0 +1,247 @@
+name: Portal Windows x64 Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+      - "!v*-nightly.*"
+      - "!v*-preview.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example 0.1.13001). Defaults to the tag version or package.json version."
+        required: false
+        type: string
+        default: ""
+      release_tag:
+        description: "Optional GitHub release tag to attach the installer to (for example v0.1.13001)."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portal-windows-${{ github.event_name == 'push' && github.ref_name || inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build_windows_x64:
+    name: Build Portal Windows x64
+    if: github.repository == 'ielm/t3code'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Resolve release version and ref
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          release_tag=""
+          version=""
+          checkout_ref="$GITHUB_SHA"
+
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            release_tag="$GITHUB_REF_NAME"
+            version="${release_tag#v}"
+            checkout_ref="refs/tags/$release_tag"
+          else
+            release_tag="$INPUT_RELEASE_TAG"
+            if [[ -n "$INPUT_VERSION" ]]; then
+              version="${INPUT_VERSION#v}"
+            elif [[ -n "$release_tag" ]]; then
+              version="${release_tag#v}"
+            fi
+            if [[ -n "$release_tag" ]]; then
+              checkout_ref="refs/tags/$release_tag"
+            fi
+          fi
+
+          if [[ -n "$version" && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$version'. Expected semver like 0.1.13001."
+            exit 1
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "checkout_ref=$checkout_ref" >> "$GITHUB_OUTPUT"
+
+      # Sparse checkout skips the vendored .repos/ gitlinks.
+      - name: Checkout
+        shell: bash
+        env:
+          CHECKOUT_REF: ${{ steps.meta.outputs.checkout_ref }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Fallback version from package.json
+        id: resolved
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="$VERSION"
+          if [[ -z "$version" ]]; then
+            version="$(node -p 'require("./apps/server/package.json").version')"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building Portal Windows x64 version $version"
+
+      - name: Resolve package cache path
+        id: package_cache_path
+        shell: pwsh
+        run: '"path=$(vp pm cache dir)" >> $env:GITHUB_OUTPUT'
+
+      - name: Cache packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.package_cache_path.outputs.path }}
+          key: portal-win-packages-v1-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+          restore-keys: portal-win-packages-v1-
+
+      - name: Install workspace dependencies
+        shell: bash
+        run: vp install --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      - name: Cache resource monitor
+        id: resource_monitor_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
+          key: portal-resource-monitor-win-x64-${{ hashFiles('.cargo/config.toml', 'native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/build.rs', 'native/resource-monitor/src/**') }}
+
+      - name: Setup Rust
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build Windows x64 resource monitor
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+
+      - name: Smoke-test Windows x64 resource monitor
+        shell: bash
+        env:
+          MONITOR: native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
+        run: |
+          node --input-type=module <<'EOF'
+          import { spawn } from "node:child_process";
+          const monitor = spawn(process.env.MONITOR, { stdio: ["pipe", "pipe", "inherit"] });
+          monitor.stdout.setEncoding("utf8");
+          let output = "";
+          const exited = new Promise((resolve) => monitor.on("close", resolve));
+          const hello = await new Promise((resolve, reject) => {
+            monitor.on("error", reject);
+            monitor.on("close", () => reject(new Error(`Resource monitor exited before hello: ${output}`)));
+            monitor.stdout.on("data", (chunk) => {
+              output += chunk;
+              const end = output.indexOf("\n");
+              if (end !== -1) resolve(JSON.parse(output.slice(0, end)));
+            });
+          });
+          if (hello.type !== "hello" || hello.arch !== "x86_64") {
+            throw new Error(`Unexpected hello: ${JSON.stringify(hello)}`);
+          }
+          const send = (message) => monitor.stdin.write(`${JSON.stringify({ version: hello.version, ...message })}\n`);
+          send({ type: "configure", rootPid: process.pid, sampleIntervalMs: 1000 });
+          send({ type: "sampleNow", requestId: "verify" });
+          monitor.stdin.end();
+          const exitCode = await exited;
+          const sample = output
+            .split("\n")
+            .filter((line) => line.trim())
+            .map((line) => JSON.parse(line))
+            .find((message) => message.requestId === "verify");
+          if (exitCode !== 0 || sample?.type !== "snapshot" || !sample.processes.some((p) => p.pid === process.pid)) {
+            throw new Error(`Resource monitor exited ${exitCode} with: ${output}`);
+          }
+          console.log(`Resource monitor sampled ${sample.scannedProcessCount} processes.`);
+          EOF
+
+      - name: Build unsigned Windows x64 NSIS installer
+        shell: bash
+        env:
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          APP_VERSION: ${{ steps.resolved.outputs.version }}
+        run: |
+          set -euo pipefail
+          vp run dist:desktop:artifact \
+            --platform win \
+            --target nsis \
+            --arch x64 \
+            --build-version "${{ steps.resolved.outputs.version }}" \
+            --output-dir release-win \
+            --verbose
+
+      - name: Verify Windows release outputs
+        shell: bash
+        env:
+          VERSION: ${{ steps.resolved.outputs.version }}
+        run: |
+          set -euo pipefail
+          installer="release-win/Portal-${VERSION}-x64.exe"
+          blockmap="release-win/Portal-${VERSION}-x64.exe.blockmap"
+          manifest="release-win/latest.yml"
+          for file in "$installer" "$blockmap" "$manifest"; do
+            if [[ ! -f "$file" ]]; then
+              echo "::error::Expected Windows release asset missing: $file"
+              ls -la release-win
+              exit 1
+            fi
+          done
+          grep -Fq "Portal-${VERSION}-x64.exe" "$manifest"
+          ls -lh "$installer" "$blockmap" "$manifest"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portal-win-x64-${{ steps.resolved.outputs.version }}
+          path: |
+            release-win/Portal-${{ steps.resolved.outputs.version }}-x64.exe
+            release-win/Portal-${{ steps.resolved.outputs.version }}-x64.exe.blockmap
+            release-win/latest.yml
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Attach Windows assets to GitHub release
+        if: steps.meta.outputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.resolved.outputs.version }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            "release-win/Portal-${VERSION}-x64.exe" \
+            "release-win/Portal-${VERSION}-x64.exe.blockmap" \
+            "release-win/latest.yml" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
