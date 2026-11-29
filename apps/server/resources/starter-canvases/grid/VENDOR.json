@@ -1,0 +1,24 @@
+{
+  "files": [
+    {
+      "file": "parts/tabulator_esm.min.js",
+      "package": "tabulator-tables",
+      "version": "6.7.1",
+      "path": "package/dist/js/tabulator_esm.min.js",
+      "sha256": "3e73486e24c3281e7ee9d62407c2c82012b472ce4a04d685a0f75c91eb810f1d",
+      "license": "MIT",
+      "licenseFile": "licenses/LICENSE-tabulator-tables"
+    },
+    {
+      "file": "parts/tabulator.min.css",
+      "package": "tabulator-tables",
+      "version": "6.7.1",
+      "path": "package/dist/css/tabulator.min.css",
+      "sha256": "ff598d8e961398e09a8e52ab21740e5ed952c84feebbdacec8f8a362dd3f73db",
+      "license": "MIT",
+      "licenseFile": "licenses/LICENSE-tabulator-tables"
+    }
+  ],
+  "fetched": "npm pack tabulator-tables@6.7.1",
+  "modified": false
+}

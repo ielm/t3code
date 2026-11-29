@@ -99,6 +99,13 @@ const buildCmd = Command.make(
       } else {
         yield* Effect.logWarning("[cli] Web dist not found. Skipping client bundle.");
       }
+
+      const starterCanvasesSrc = path.join(serverDir, "resources/starter-canvases");
+      const starterCanvasesTarget = path.join(serverDir, "dist/starter-canvases");
+      if (yield* fs.exists(starterCanvasesSrc)) {
+        yield* fs.copy(starterCanvasesSrc, starterCanvasesTarget);
+        yield* Effect.log("[cli] Bundled starter canvases into dist/starter-canvases");
+      }
     }),
 ).pipe(Command.withDescription("Build the server package (tsdown + bundle web client)."));
 

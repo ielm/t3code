@@ -1,0 +1,141 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>How canvases work</title>
+<script src="./~lib/personal/kit/parts/tailwind-theme.js"></script>
+<script src="./~lib/personal/kit/parts/tailwind.js"></script>
+<link rel="stylesheet" href="./~lib/personal/kit/parts/controls.css">
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  import { html, render, useEffect, useRef, useState } from "./~lib/personal/kit/parts/preact.js";
+  import { useCanvasState } from "./~lib/personal/kit/parts/hooks.js";
+  import { mermaid } from "./~lib/personal/diagram/parts/diagram.js";
+  import { markdown } from "./~lib/personal/text/parts/text.js";
+
+  const SOURCE = `flowchart LR
+    you([You])
+    agent([Agent])
+    tools[Canvas tools]
+    service[Canvas service]
+    folder[(Canvas folder)]
+    functions[Function runner]
+    route[File route]
+    panel[Panel]
+    page[Page in sandbox]
+    library[(Saved libraries)]
+    thread[Thread]
+    agent --> tools --> service
+    agent -- edits files --> folder
+    folder -- change detected --> service
+    service -- snapshots --> panel
+    panel <-- messages --> page
+    route -- serves --> page
+    folder --> route
+    library --> route
+    you -- clicks --> page
+    panel -- state, events, calls --> service
+    service -- your action --> thread --> agent
+    service --> functions
+    functions -- runs on your machine --> folder`;
+
+  const PARTS = {
+    you: { title: "You", body: "You look at the page and act in it. Controls that only change the view respond at once. A send or a change function needs a real click or key press, and is limited to one a second." },
+    agent: { title: "Agent", body: "Claude, Codex or any provider. It never talks to the page directly: it calls the canvas tools and edits files in the canvas folder with its ordinary file tools." },
+    tools: { title: "Canvas tools", body: "Six MCP tools: `canvas_open`, `canvas_state`, `canvas_read`, `canvas_wait`, `canvas_save`, `canvas_close`. Each is a thin call into the canvas service." },
+    service: { title: "Canvas service", body: "Runs on the Portal server. Holds each open canvas: its **state document**, its page revision, and your recent actions. It streams small snapshots to every connected client, so a second device sees the same canvas." },
+    folder: { title: "Canvas folder", body: "A canvas *is* a folder: `index.html`, `canvas.json`, `parts/`, `functions/`. The folder is watched, so an edit reloads the page. State is kept beside the folder, not in it, so saving a canvas never copies its data." },
+    functions: { title: "Function runner", body: "Runs only commands declared in `canvas.json`, with no shell, in the thread's workspace. `read` functions may run on a timer. `change` functions need your click. This is how a page gets live data **without an agent turn**." },
+    route: { title: "File route", body: "Serves the folder into the sandbox under one signed address. The security policy allows scripts and files from that address only: no network, no `eval`, no WebAssembly." },
+    panel: { title: "Panel", body: "The trusted side of the bridge, in the app's right panel. It validates every message from the page and decides whether an action came from a real click. The page cannot claim that for itself." },
+    page: { title: "Page in sandbox", body: "Agent-written HTML and JavaScript in a frame with its own isolated origin. It sees a small API: `canvas.state`, `canvas.setState`, `canvas.send`, `canvas.call`." },
+    library: { title: "Saved libraries", body: "Folders in your personal library. Any page imports their files at `~lib/personal/<name>/parts/<file>`. Charts, grids, diagrams and this page's own building blocks live here." },
+    thread: { title: "Thread", body: "Your action arrives as a message in the thread, queued if the agent is busy. If the agent is blocked in `canvas_wait`, it receives the action directly instead, in the same turn." },
+  };
+
+  const CHANNELS = {
+    page: { label: "Page", hint: "The agent edits files; the page reloads.", nodes: ["agent", "folder", "service", "panel", "route", "page"] },
+    state: { label: "State", hint: "Agent and page both write one JSON document; the page updates in place.", nodes: ["agent", "tools", "service", "panel", "page"] },
+    events: { label: "Events", hint: "Your click goes to the agent, with no confirmation.", nodes: ["you", "page", "panel", "service", "thread", "agent"] },
+    functions: { label: "Functions", hint: "The page runs a declared command on your machine. No agent turn.", nodes: ["page", "panel", "service", "functions", "folder"] },
+  };
+
+  function Diagram({ channel, selected, notes, onPick }) {
+    const host = useRef(null);
+    const handle = useRef(null);
+    const latest = useRef({});
+    latest.current = { channel, selected, notes };
+    const paint = (h) => {
+      const now = latest.current;
+      for (const [id, el] of h.nodes()) {
+        CHANNELS[now.channel].nodes.includes(id) ? el.setAttribute("data-marked", "") : el.removeAttribute("data-marked");
+        id === now.selected ? el.setAttribute("data-selected", "") : el.removeAttribute("data-selected");
+      }
+    };
+    useEffect(() => {
+      let dead = false;
+      mermaid(host.current, SOURCE, { height: 360, onNodeClick: ({ id }) => onPick(id), onRender: paint }).then((h) => {
+        if (dead) h.destroy(); else { handle.current = h; paint(h); }
+      });
+      return () => { dead = true; handle.current?.destroy(); };
+    }, []);
+    useEffect(() => { if (handle.current) paint(handle.current); }, [channel, selected]);
+    return html`<div ref=${host} class="rounded-lg border border-border bg-card"></div>`;
+  }
+
+  function App() {
+    const [state, setState] = useCanvasState();
+    const [selected, setSelected] = useState("service");
+    const [sent, setSent] = useState(false);
+    const notes = state.notes ?? {};
+    const channel = state.channel ?? "page";
+    const part = PARTS[selected];
+    const noted = Object.entries(notes).filter(([, text]) => text && text.trim());
+
+    return html`<div class="mx-auto grid max-w-5xl gap-3 p-4">
+      <div>
+        <h1 class="m-0 text-lg font-semibold">How canvases work</h1>
+        <p class="m-0 text-sm text-muted-foreground">Pick a channel to trace it. Click any part to read about it and leave a note for the agent.</p>
+      </div>
+
+      <div role="tablist" class="w-fit">
+        ${Object.entries(CHANNELS).map(([id, c]) => html`
+          <button role="tab" aria-selected=${channel === id} onClick=${() => setState({ channel: id })}>${c.label}</button>`)}
+      </div>
+      <p class="m-0 text-sm">${CHANNELS[channel].hint}</p>
+
+      <${Diagram} channel=${channel} selected=${selected} notes=${notes} onPick=${setSelected} />
+
+      <div class="grid gap-3 md:grid-cols-2">
+        <div class="rounded-lg border border-border bg-card p-4">
+          <div class="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Selected part</div>
+          <h2 class="m-0 mb-2 text-base font-semibold">${part.title}</h2>
+          <div class="prose text-sm" dangerouslySetInnerHTML=${{ __html: markdown(part.body) }}></div>
+        </div>
+        <div class="grid content-start gap-2 rounded-lg border border-border bg-card p-4">
+          <label class="text-xs uppercase tracking-wide text-muted-foreground" for="note">Your note on ${part.title}</label>
+          <textarea id="note" rows="4" class="w-full" placeholder="A question, a doubt, something to change…"
+            value=${notes[selected] ?? ""}
+            onInput=${(e) => { setSent(false); setState({ notes: { [selected]: e.currentTarget.value || null } }); }}></textarea>
+          <div class="flex flex-wrap items-center gap-2">
+            <button class="bg-primary text-primary-foreground" disabled=${noted.length === 0}
+              onClick=${() => { canvas.send("notes", { notes: Object.fromEntries(noted) }); setSent(true); }}>
+              Send ${noted.length || ""} note${noted.length === 1 ? "" : "s"} to the agent
+            </button>
+            ${sent ? html`<span class="text-sm text-success-foreground">Sent</span>` : null}
+          </div>
+          ${noted.length ? html`<ul class="m-0 grid gap-1 pl-4 text-sm text-muted-foreground">
+            ${noted.map(([id, text]) => html`<li><button class="p-0 underline" onClick=${() => setSelected(id)}>${PARTS[id]?.title ?? id}</button>: ${text}</li>`)}
+          </ul>` : null}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  render(html`<${App} />`, document.getElementById("app"));
+  window.__sampleReady = true;
+</script>
+</body>
+</html>

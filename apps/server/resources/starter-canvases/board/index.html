@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Board</title>
+<style>
+  body { display: flex; flex-direction: column; gap: 12px; height: 100vh; padding: 16px 20px; }
+  header.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  h1 { margin: 0 auto 0 0; font-size: 16px; }
+  #title { width: 220px; }
+  #last { margin: 0; color: var(--muted-foreground); font-size: 12px; }
+  #board { flex: 1; min-height: 0; }
+</style></head>
+<body>
+<header class="bar">
+  <h1>Release board</h1>
+  <input id="title" placeholder="New card" aria-label="New card title">
+  <button id="add" type="submit">Add</button>
+  <button id="reset">Reset</button>
+</header>
+<div id="board"></div>
+<p id="last">Drag a card, or focus one and use the arrow keys. The order is kept in <code>canvas.state.cards</code>.</p>
+<script type="module">
+  import { board } from "./parts/board.js";
+
+  const columns = [{ id: "todo", title: "To do" }, { id: "doing", title: "In progress" }, { id: "done", title: "Done" }];
+  const DEFAULT = [
+    { id: "c1", column: "todo", title: "Write the migration", text: "Add the index before the backfill", tag: "db" },
+    { id: "c2", column: "todo", title: "Update the changelog" },
+    { id: "c3", column: "todo", title: "Check the mobile layout", text: "Narrow screens clip the toolbar", tag: "ui" },
+    { id: "c4", column: "doing", title: "Review the retry logic", text: "Backoff is capped at 30 seconds", tag: "api" },
+    { id: "c5", column: "doing", title: "Fix the flaky upload test" },
+    { id: "c6", column: "done", title: "Bump the runtime", tag: "infra" },
+  ];
+  const last = document.getElementById("last");
+
+  await canvas.ready;
+  const view = board("#board", {
+    columns,
+    cards: canvas.state.cards ?? DEFAULT,
+    onMove({ id, from, to, index, cards }) {
+      canvas.setState({ cards });
+      last.textContent = `Moved ${id} from ${from} to ${to}, position ${index + 1}.`;
+    },
+  });
+  // The agent can reorder the board too: state it writes arrives here.
+  canvas.onState((state) => view.update({ cards: state.cards ?? DEFAULT }));
+
+  // Form submit events never fire in a canvas, so the button and the Enter key are wired by hand.
+  const title = document.getElementById("title");
+  const add = () => {
+    if (!title.value.trim()) return;
+    canvas.setState({ cards: [...view.cards(), { id: `c${Date.now()}`, column: "todo", title: title.value.trim() }] });
+    title.value = "";
+  };
+  document.getElementById("add").onclick = add;
+  title.onkeydown = (event) => { if (event.key === "Enter") add(); };
+  document.getElementById("reset").onclick = () => canvas.setState({ cards: DEFAULT });
+</script>
+</body></html>

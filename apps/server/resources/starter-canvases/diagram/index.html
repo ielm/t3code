@@ -1,0 +1,177 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Diagram</title>
+<style>
+  body { max-width: 1040px; margin: 0 auto; padding: 24px 24px 48px; }
+  .lede { color: var(--muted-foreground); margin: 0 0 20px; }
+  .section { margin: 28px 0 8px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden; }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+  @media (max-width: 720px) { .split { grid-template-columns: 1fr; } }
+  .side { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-left: 1px solid var(--border); font-size: 13px; }
+  .side h3 { margin: 0; font-size: 13px; }
+  .side textarea { width: 100%; }
+  .side ul { margin: 0; padding: 0; list-style: none; }
+  .side li { padding: 6px 0; border-top: 1px solid var(--border); }
+  .side li b { display: block; font-weight: 600; }
+  .muted { color: var(--muted-foreground); }
+  .primary { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
+  .grow { flex: 1; }
+  #deps { height: 280px; }
+  #detail { padding: 10px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+  #detail code { margin-right: 4px; }
+</style>
+</head>
+<body>
+<h1>Diagram</h1>
+<p class="lede">Mermaid and Cytoscape in the app's theme. Drag to pan, pinch or Ctrl-wheel to zoom, Tab to reach a node. Click a node of the first diagram to annotate it; notes live in <code>canvas.state.notes</code>.</p>
+
+<div class="section">Architecture, as a Mermaid flowchart</div>
+<div class="panel split">
+  <div id="flow"></div>
+  <div class="side">
+    <h3 id="picked">Pick a node</h3>
+    <textarea id="note" rows="3" placeholder="What should change here?" disabled></textarea>
+    <ul id="notes"></ul>
+    <span class="grow"></span>
+    <button class="primary" id="send">Send notes to the agent</button>
+    <span class="muted" id="sent"></span>
+  </div>
+</div>
+
+<div class="section">One turn, as a Mermaid sequence diagram</div>
+<div class="panel"><div id="sequence"></div></div>
+
+<div class="section">Package dependencies, as a Cytoscape graph</div>
+<div class="panel"><div id="deps"></div><div id="detail" class="muted">Click a package to see what it depends on and what depends on it.</div></div>
+
+<script type="text/plain" id="flow-source">
+flowchart TB
+  subgraph clients [Clients]
+    web[Web app]
+    desktop[Desktop shell]
+    mobile[Mobile app]
+  end
+  subgraph server [Server]
+    ws([WebSocket API])
+    orch{{Orchestrator}}
+    worker[Effect worker]
+    db[(SQLite)]
+  end
+  subgraph providers [Providers]
+    codex[Codex adapter]
+    claude[Claude adapter]
+  end
+  web -->|commands| ws
+  desktop --> ws
+  mobile -->|relay| ws
+  ws --> orch
+  orch -->|events| db
+  orch -.->|outbox| worker
+  worker --> codex
+  worker --> claude
+  worker -->|results| orch
+</script>
+<script type="text/plain" id="sequence-source">
+sequenceDiagram
+  autonumber
+  actor User
+  participant Client
+  participant Server
+  participant Provider
+  User->>Client: Send a message
+  Client->>Server: turn.start
+  activate Server
+  Server->>Provider: spawn and prompt
+  loop streaming
+    Provider-->>Server: tool call or text
+    Server-->>Client: projected events
+  end
+  Note over Server,Provider: The turn ends with a checkpoint
+  Server-->>Client: turn.completed
+  deactivate Server
+  Client-->>User: Rendered reply
+</script>
+
+<script type="module">
+  import { mermaid, graph } from "./parts/diagram.js";
+
+  const source = (id) => document.getElementById(id).textContent.trim();
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  await canvas.ready;
+
+  // --- Flowchart with notes. The selection is view state; the notes are canvas state.
+  let selected = null;
+  const labels = {};
+  const note = document.getElementById("note");
+  // Runs after every render, including the one a theme change causes, so marks survive it.
+  const decorate = (diagram) => {
+    for (const [id, node] of diagram.nodes()) {
+      labels[id] = node.getAttribute("aria-label");
+      node.toggleAttribute("data-selected", id === selected);
+      node.toggleAttribute("data-marked", !!canvas.state.notes?.[id]);
+    }
+  };
+  const flow = await mermaid(document.getElementById("flow"), source("flow-source"), {
+    height: 520,
+    onRender: decorate,
+    onNodeClick({ id, text }) {
+      selected = id;
+      document.getElementById("picked").textContent = text;
+      note.disabled = false;
+      note.value = canvas.state.notes?.[id] ?? "";
+      note.focus();
+      decorate(flow);
+    },
+  });
+  note.oninput = () => selected && canvas.setState({ notes: { [selected]: note.value.trim() || null } });
+  canvas.onState((state) => {
+    decorate(flow);
+    const notes = Object.entries(state.notes ?? {});
+    document.getElementById("notes").innerHTML = notes.length
+      ? notes.map(([id, text]) => `<li><b>${escapeHtml(labels[id] ?? id)}</b>${escapeHtml(text)}</li>`).join("")
+      : `<li class="muted">No notes yet.</li>`;
+  });
+  document.getElementById("send").onclick = () => {
+    const notes = canvas.state.notes ?? {};
+    canvas.send("notes", { notes });
+    document.getElementById("sent").textContent = `Sent ${Object.keys(notes).length} note(s).`;
+  };
+
+  // --- Sequence diagram: nothing but the source.
+  await mermaid(document.getElementById("sequence"), source("sequence-source"));
+
+  // --- Dependency graph. graph() returns the raw Cytoscape instance.
+  const packages = [
+    { id: "web", label: "apps/web", color: "chart-1" },
+    { id: "desktop", label: "apps/desktop", color: "chart-1" },
+    { id: "mobile", label: "apps/mobile", color: "chart-1" },
+    { id: "server", label: "apps/server", color: "chart-2" },
+    { id: "runtime", label: "client-runtime", color: "chart-3" },
+    { id: "shared", label: "shared", color: "chart-3" },
+    { id: "contracts", label: "contracts", color: "chart-4" },
+    { id: "effect", label: "effect" },
+  ];
+  const uses = [["web", "runtime"], ["desktop", "web"], ["desktop", "server"], ["mobile", "runtime"], ["runtime", "contracts"], ["runtime", "shared"], ["server", "contracts"], ["server", "shared"], ["shared", "contracts"], ["contracts", "effect"], ["server", "effect"]];
+  const detail = document.getElementById("detail");
+  const cy = graph(document.getElementById("deps"), {
+    nodes: packages,
+    edges: uses.map(([from, to]) => ({ source: from, target: to })),
+    layout: "LR",
+    onSelect([picked], cy) {
+      cy.elements().removeClass("dim lit");
+      if (!picked) return (detail.textContent = "Click a package to see what it depends on and what depends on it.");
+      const node = cy.getElementById(picked.id);
+      cy.elements().not(node.closedNeighborhood()).addClass("dim");
+      node.connectedEdges().addClass("lit");
+      const list = (nodes) => nodes.map((n) => `<code>${escapeHtml(n.data("label"))}</code>`).join(" ") || "nothing";
+      detail.innerHTML = `<b>${escapeHtml(picked.label)}</b> depends on ${list(node.outgoers("node"))} and is used by ${list(node.incomers("node"))}.`;
+    },
+  });
+  window.__sample = { flow, cy };
+  window.__sampleReady = true;
+</script>
+</body>
+</html>

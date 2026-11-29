@@ -1,0 +1,146 @@
+/* Kanban board for board.js. Colours are theme variables only, so light, dark and theme changes
+   need no script. Card rules are not nested under .board: a dragged card is moved to <body>. */
+
+.board {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.board-column {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 220px;
+  max-height: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--foreground) 3%, var(--background));
+}
+.board-column > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 6px;
+}
+.board-column h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.board-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+/* The list keeps a minimum height so an empty column is still a drop target. */
+.board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 8px 10px;
+  overflow-y: auto;
+}
+
+.board-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 9px 6px 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 9%, var(--border));
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--card);
+  color: var(--card-foreground, var(--foreground));
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.board-card:hover { border-color: color-mix(in srgb, var(--foreground) 22%, var(--border)); }
+.board-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.board-card-body { flex: 1; min-width: 0; }
+.board-card-title { font-weight: 500; overflow-wrap: anywhere; }
+.board-card-text { margin-top: 2px; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
+.board-card-tag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.board-move {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius) - 4px);
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0;
+  cursor: pointer;
+}
+.board-card:hover .board-move,
+.board-card:focus-within .board-move,
+.board-move[aria-expanded="true"] { opacity: 1; }
+.board-move:hover,
+.board-move[aria-expanded="true"] { background: color-mix(in srgb, var(--foreground) 9%, transparent); color: var(--foreground); filter: none; }
+@media (hover: none) { .board-move { opacity: 1; } }
+
+/* Drag states (SortableJS classes set in board.js) */
+.board-ghost {
+  border-style: dashed;
+  border-color: var(--ring);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: none;
+}
+.board-ghost > * { visibility: hidden; }
+.board-drag {
+  opacity: 0.95 !important;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.25);
+  cursor: grabbing;
+  rotate: 1.5deg;
+}
+
+.board-menu {
+  min-width: 168px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--popover);
+  color: var(--popover-foreground, var(--foreground));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+  inset: auto;
+}
+.board-menu button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius) - 4px);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+.board-menu button:hover:not(:disabled),
+.board-menu button:focus-visible { background: color-mix(in srgb, var(--foreground) 9%, transparent); outline: none; filter: none; }
+.board-menu hr { margin: 4px 0; }
+.board-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -1,0 +1,46 @@
+{
+  "obtained": "npm pack <package>@<version>, file copied unmodified from the tarball",
+  "files": [
+    {
+      "file": "parts/highlight.min.js",
+      "package": "@highlightjs/cdn-assets",
+      "version": "11.12.0",
+      "tarballPath": "package/es/highlight.min.js",
+      "sha256": "1ed8fc5256b738b8875b74e4d3f0754f60d6411fb034d618dfbc4e6e6c9999d7",
+      "bytes": 129152,
+      "licence": "BSD-3-Clause",
+      "format": "ES module, default export hljs, common languages",
+      "note": "The highlight.js npm package ships no browser file; @highlightjs/cdn-assets is the project's own prebuilt distribution of the same release."
+    },
+    {
+      "file": "parts/diff2html-ui-base.min.js",
+      "package": "diff2html",
+      "version": "3.4.56",
+      "tarballPath": "package/bundles/js/diff2html-ui-base.min.js",
+      "sha256": "a235a12276043de5406d64db6ce1a6074e8efa37908368de62a2da9c407a74e7",
+      "bytes": 90167,
+      "licence": "MIT",
+      "format": "classic script, sets window.Diff2HtmlUI; cannot be imported as a module"
+    },
+    {
+      "file": "parts/diff2html.min.css",
+      "package": "diff2html",
+      "version": "3.4.56",
+      "tarballPath": "package/bundles/css/diff2html.min.css",
+      "sha256": "d3ecc0e9b2b1e5c8466c19de29bed052fd0863475d25829ecc858446efded372",
+      "bytes": 17331,
+      "licence": "MIT",
+      "format": "CSS"
+    },
+    {
+      "file": "parts/diff.min.js",
+      "package": "diff",
+      "version": "9.0.0",
+      "tarballPath": "package/dist/diff.min.js",
+      "sha256": "b51a9d2885f2c090dc97b981027395f7e7e6558a46c75ae3747db267913a89ab",
+      "bytes": 37162,
+      "licence": "BSD-3-Clause",
+      "format": "UMD, sets globalThis.Diff (also when imported as a module)"
+    }
+  ]
+}

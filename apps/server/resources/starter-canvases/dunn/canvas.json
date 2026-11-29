@@ -1,0 +1,4 @@
+{
+  "title": "Dunn — Scheduling & Planning",
+  "description": "LIB: scheduling and project planning suite (Gantt, Calendar, TaskBoard, Scheduler, TreeGrid) on one shared reactive ProjectModel with automatic dependency scheduling. Import from ./~lib/personal/dunn/parts/dunn.js. Read README.md in the personal \"dunn\" canvas."
+}

@@ -1,0 +1,260 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Dunn — Project &amp; Schedule Planner</title>
+<script src="./~lib/personal/kit/parts/tailwind-theme.js"></script>
+<script src="./~lib/personal/kit/parts/tailwind.js"></script>
+<link rel="stylesheet" href="./~lib/personal/kit/parts/controls.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  .shell { display: flex; flex-direction: column; height: 100vh; }
+  .stage { flex: 1; min-height: 0; position: relative; }
+</style>
+</head>
+<body>
+<div class="shell bg-background text-foreground">
+  <header class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5">
+    <div class="flex items-center gap-3">
+      <div>
+        <h1 class="m-0 text-sm font-semibold leading-tight">Project Planner</h1>
+        <p id="subtitle" class="m-0 text-xs text-muted-foreground">Shared schedule across Gantt, Calendar, Board, and Timeline</p>
+      </div>
+      <div role="tablist" aria-label="Schedule views" class="ml-2">
+        <button role="tab" data-view="gantt" aria-selected="true">Gantt</button>
+        <button role="tab" data-view="calendar" aria-selected="false">Calendar</button>
+        <button role="tab" data-view="board" aria-selected="false">Board</button>
+        <button role="tab" data-view="timeline" aria-selected="false">Timeline</button>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <form id="add-form" class="flex items-center gap-1.5">
+        <input id="task-name" type="text" placeholder="Add a task..." class="w-44 text-xs" />
+        <button type="submit" class="text-xs">Add</button>
+      </form>
+      <div id="zoom-controls" class="flex items-center gap-1">
+        <button type="button" data-zoom="day" class="text-xs">Days</button>
+        <button type="button" data-zoom="week" class="text-xs">Weeks</button>
+        <button type="button" data-zoom="month" class="text-xs">Months</button>
+      </div>
+      <button type="button" id="send-btn" class="bg-primary text-xs text-primary-foreground">Send to chat</button>
+    </div>
+  </header>
+  <main id="stage" class="stage"></main>
+</div>
+
+<script type="module">
+  import {
+    createProject,
+    serializeProject,
+    gantt,
+    calendar,
+    taskBoard,
+    scheduler,
+  } from "./~lib/personal/dunn/parts/dunn.js";
+
+  const today = new Date();
+  const isoDay = (offsetDays) => {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  const DEFAULT_PROJECT = {
+    startDate: isoDay(-1),
+    resourcesData: [
+      { id: "r1", name: "Alex", role: "Lead" },
+      { id: "r2", name: "Sam", role: "Design" },
+      { id: "r3", name: "Jordan", role: "Ops" },
+    ],
+    tasksData: [
+      {
+        id: 1,
+        name: "Launch Milestone",
+        expanded: true,
+        status: "in_progress",
+        children: [
+          { id: 11, name: "Define goals & budget", startDate: isoDay(0), duration: 2, percentDone: 100, status: "done" },
+          { id: 12, name: "Draft schedule & owners", startDate: isoDay(2), duration: 3, percentDone: 60, status: "in_progress" },
+          { id: 13, name: "Review checklist", startDate: isoDay(5), duration: 2, percentDone: 0, status: "waiting" },
+          { id: 14, name: "Go live", startDate: isoDay(7), duration: 0, percentDone: 0, status: "open" },
+        ],
+      },
+      {
+        id: 2,
+        name: "Follow-up & Handoff",
+        expanded: true,
+        status: "open",
+        children: [
+          { id: 21, name: "Collect feedback", startDate: isoDay(8), duration: 3, percentDone: 0, status: "open" },
+          { id: 22, name: "Wrap-up notes", startDate: isoDay(11), duration: 2, percentDone: 0, status: "open" },
+        ],
+      },
+    ],
+    dependenciesData: [
+      { id: 1, fromTask: 11, toTask: 12 },
+      { id: 2, fromTask: 12, toTask: 13 },
+      { id: 3, fromTask: 13, toTask: 14 },
+      { id: 4, fromTask: 14, toTask: 21 },
+      { id: 5, fromTask: 21, toTask: 22 },
+    ],
+    assignmentsData: [
+      { id: "a1", event: 11, resource: "r1" },
+      { id: "a2", event: 12, resource: "r2" },
+      { id: "a3", event: 13, resource: "r3" },
+      { id: "a4", event: 21, resource: "r1" },
+      { id: "a5", event: 22, resource: "r2" },
+    ],
+  };
+
+  await canvas.ready;
+
+  const initial = canvas.state.project ?? DEFAULT_PROJECT;
+  const project = createProject(initial);
+  await project.commitAsync();
+
+  let activeView = canvas.state.view ?? "gantt";
+  let activeWidget = null;
+  let saveTimer = null;
+
+  const stage = document.getElementById("stage");
+  const subtitle = document.getElementById("subtitle");
+  const zoomControls = document.getElementById("zoom-controls");
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+
+  function updateSummary() {
+    const leaves = project.taskStore.records.filter((t) => t.isLeaf);
+    const done = leaves.filter((t) => t.status === "done" || t.percentDone === 100).length;
+    subtitle.textContent = `${leaves.length} tasks · ${done} done · edits sync across all views`;
+  }
+
+  function scheduleSave() {
+    updateSummary();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      canvas.setState({ view: activeView, project: serializeProject(project) });
+    }, 150);
+  }
+
+  project.on("dataReady", scheduleSave);
+  project.taskStore.on("change", scheduleSave);
+  project.dependencyStore.on("change", scheduleSave);
+  project.assignmentStore.on("change", scheduleSave);
+
+  function mountView(kind) {
+    activeView = kind;
+    for (const tab of tabs) {
+      tab.setAttribute("aria-selected", String(tab.dataset.view === kind));
+    }
+    zoomControls.style.display = kind === "gantt" || kind === "timeline" ? "flex" : "none";
+
+    if (activeWidget) {
+      activeWidget.destroy();
+      activeWidget = null;
+    }
+    stage.replaceChildren();
+
+    if (kind === "gantt") {
+      activeWidget = gantt(stage, {
+        project,
+        taskRenderer({ taskRecord, renderData }) {
+          if (taskRecord.status) renderData.wrapperCls.add(`status-${taskRecord.status}`);
+          return taskRecord.name;
+        },
+      });
+    } else if (kind === "calendar") {
+      activeWidget = calendar(stage, {
+        project,
+        date: project.startDate ?? today,
+        mode: "month",
+        modes: {
+          day: true,
+          week: true,
+          month: true,
+          agenda: true,
+        },
+      });
+    } else if (kind === "board") {
+      activeWidget = taskBoard(stage, {
+        project,
+        columnField: "status",
+        columns: [
+          { id: "open", text: "To do" },
+          { id: "in_progress", text: "In progress" },
+          { id: "waiting", text: "Waiting" },
+          { id: "done", text: "Done" },
+        ],
+        taskRenderer({ taskRecord, cardConfig }) {
+          if (taskRecord.status) cardConfig.class[`status-${taskRecord.status}`] = true;
+        },
+        bodyItems: {
+          dates: {
+            type: "template",
+            template: ({ taskRecord }) => {
+              const start = taskRecord.startDate ? taskRecord.startDate.toISOString().slice(0, 10) : "";
+              const dur = taskRecord.duration != null ? `${taskRecord.duration}d` : "";
+              return `<span style="opacity:0.75;font-size:12px">${start}${dur ? ` · ${dur}` : ""}</span>`;
+            },
+          },
+        },
+      });
+    } else if (kind === "timeline") {
+      activeWidget = scheduler(stage, {
+        project,
+        startDate: project.startDate ?? today,
+        endDate: new Date((project.startDate ?? today).getTime() + 21 * 86400000),
+        eventRenderer({ eventRecord, renderData }) {
+          if (eventRecord.status) renderData.wrapperCls.add(`status-${eventRecord.status}`);
+          return eventRecord.name;
+        },
+      });
+    }
+    updateSummary();
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => {
+      mountView(tab.dataset.view);
+      canvas.setState({ view: activeView });
+    });
+  }
+
+  const ZOOM_PRESETS = { day: "hourAndDay", week: "weekAndDayLetter", month: "monthAndYear" };
+  for (const btn of zoomControls.querySelectorAll("button[data-zoom]")) {
+    btn.addEventListener("click", () => {
+      if (activeWidget && "viewPreset" in activeWidget) {
+        activeWidget.viewPreset = ZOOM_PRESETS[btn.dataset.zoom];
+      }
+    });
+  }
+
+  document.getElementById("add-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const input = document.getElementById("task-name");
+    const name = input.value.trim();
+    if (!name) return;
+    const nextId = Math.max(100, ...project.taskStore.records.map((r) => Number(r.id) || 0)) + 1;
+    project.taskStore.rootNode.appendChild({
+      id: nextId,
+      name,
+      startDate: isoDay(1),
+      duration: 2,
+      status: "open",
+      percentDone: 0,
+    });
+    await project.commitAsync();
+    input.value = "";
+    scheduleSave();
+  });
+
+  document.getElementById("send-btn").addEventListener("click", () => {
+    canvas.send("schedule-summary", {
+      view: activeView,
+      project: serializeProject(project),
+    });
+  });
+
+  mountView(activeView);
+  window.__sampleReady = true;
+</script>
+</body>
+</html>

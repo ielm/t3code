@@ -68,6 +68,8 @@
       ],
       // The generated operations export every selection's class.
       "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
+      // Bundled starter canvases copied into dist/starter-canvases at build time.
+      "ignore": ["resources/starter-canvases/**"],
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       // Native and disk-loaded provider packages stay external to the bundle; the

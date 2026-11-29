@@ -1,0 +1,55 @@
+{
+  "obtained": "npm pack <package>@<version>, file copied unmodified from the tarball",
+  "files": [
+    {
+      "file": "parts/mermaid.tiny.js",
+      "package": "@mermaid-js/tiny",
+      "version": "12.3.0",
+      "tarballPath": "package/dist/mermaid.tiny.js",
+      "sha256": "c41f5236091b83f524c4940f97a16b2b14a76f21ff84aea4fd6b66421d8a2a9a",
+      "bytes": 2852578,
+      "licence": "MIT",
+      "format": "classic script, sets globalThis.mermaid; cannot be imported as a module"
+    },
+    {
+      "file": "parts/cytoscape.esm.min.mjs",
+      "package": "cytoscape",
+      "version": "3.35.0",
+      "tarballPath": "package/dist/cytoscape.esm.min.mjs",
+      "sha256": "aa33b0103bbdb721aeb1506000cb6e056692400baba7264c552d000b09da01f2",
+      "bytes": 441349,
+      "licence": "MIT",
+      "format": "ES module, default export cytoscape"
+    },
+    {
+      "file": "parts/cytoscape-dagre.min.mjs",
+      "package": "cytoscape-dagre",
+      "version": "4.1.0",
+      "tarballPath": "package/dist/cytoscape-dagre.min.mjs",
+      "sha256": "d858158fa9fdc3f1269d0a0c8e5adad6b87b85de681a569279cd3c01ef971807",
+      "bytes": 45458,
+      "licence": "MIT",
+      "format": "ES module, default export is the extension; bundles its own dagre"
+    },
+    {
+      "file": "parts/dagre.esm.js",
+      "package": "@dagrejs/dagre",
+      "version": "3.1.3",
+      "tarballPath": "package/dist/dagre.esm.js",
+      "sha256": "b0ddaf4af1417bec9bd89373a3a3987f081727d6cc6d95fc40dbf85a19bdf3b0",
+      "bytes": 48929,
+      "licence": "MIT",
+      "format": "ES module (minified upstream), default export dagre"
+    },
+    {
+      "file": "parts/svg-pan-zoom.min.js",
+      "package": "svg-pan-zoom",
+      "version": "3.6.2",
+      "tarballPath": "package/dist/svg-pan-zoom.min.js",
+      "sha256": "9c8fc41b3359e699990766dd7a943595d234a80c880a90dfc14b920a273b99d8",
+      "bytes": 29784,
+      "licence": "BSD-2-Clause",
+      "format": "browserify bundle, sets window.svgPanZoom (also when imported as a module)"
+    }
+  ]
+}

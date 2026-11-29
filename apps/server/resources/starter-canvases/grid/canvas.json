@@ -1,0 +1,4 @@
+{
+  "title": "Grid",
+  "description": "LIB: data grid for large tables. Tabulator 6.7.1 (sort, header filters, grouping, selection, inline editing, pagination, virtual rows for 20,000+ rows) with a theme bridge for light and dark, a grid() helper with canvas defaults, and pill, relativeTime and sparkline cell formatters. Read README.md in the personal \"grid\" canvas"
+}

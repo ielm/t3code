@@ -1,0 +1,170 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Text</title>
+<style>
+  body { max-width: 860px; margin: 0 auto; padding: 24px 24px 48px; }
+  .lede { color: var(--muted-foreground); margin: 0 0 20px; }
+  .label { margin: 28px 0 8px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .panel { padding: 20px 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .split pre { margin: 0; max-height: 300px; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+  .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .checks li::before { content: "✓"; margin-right: 8px; color: var(--success); font-weight: 700; }
+  .checks li.bad::before { content: "✕"; color: var(--destructive); }
+</style>
+</head>
+<body>
+<h1>Text</h1>
+<p class="lede">Markdown rendered by marked, sanitised by DOMPurify and styled by <code>prose.css</code>. Everything below the first rule is one markdown string.</p>
+
+<div class="panel"><div id="doc"></div></div>
+
+<div class="label">Hostile input, neutralised</div>
+<div class="split">
+  <pre id="hostile-source"></pre>
+  <pre id="hostile-html"></pre>
+</div>
+<div class="label">The same input, rendered</div>
+<div class="panel"><div id="hostile-out"></div></div>
+<ul class="checks" id="checks"></ul>
+
+<script type="text/plain" id="source">
+# Release notes for the sync engine
+
+The engine now **batches writes**, *retries* with backoff and ~~polls~~ subscribes to changes.
+Inline code looks like `flush({ force: true })`, a link goes to [the design note](https://example.com/design)
+and a bare address such as https://example.com/changelog becomes a link by itself. Press <kbd>⌘</kbd> <kbd>K</kbd> to search.
+
+## What changed
+
+1. Writes are grouped into one transaction per tick.
+2. A failed batch is retried three times:
+   - after 100 ms
+   - after 400 ms
+   - after 1.6 s, then it is reported
+3. Readers never see a half-applied batch.
+
+- Smaller payloads on the wire
+- No more duplicate events
+  - including after a reconnect
+  - and after a restore
+
+### Before you upgrade
+
+- [x] Back up the database
+- [x] Stop scheduled jobs
+- [ ] Run the migration
+- [ ] Re-enable jobs and watch the error rate
+
+> **Note.** The migration is one way. Restore from the backup to go back.
+>
+> > Quoted replies nest, and keep their own rule.
+
+### Timings
+
+| Operation        | Before | After | Change |
+| :--------------- | -----: | ----: | :----: |
+| Cold start       | 840 ms | 310 ms |  −63% |
+| Batch of 1 000   | 2.4 s  | 0.6 s  |  −75% |
+| Reconnect        | 1.1 s  | 0.2 s  |  −82% |
+
+### Using it
+
+```ts
+import { createEngine } from "./engine";
+
+const engine = createEngine({ batch: 250, retries: 3 });
+await engine.flush({ force: true }); // returns the number of rows written
+```
+
+A block without a language stays plain:
+
+```
+$ engine migrate --dry-run
+3 tables, 18 204 rows, no conflicts
+```
+
+![Throughput over the last week]({{IMAGE}})
+
+<details>
+<summary>Why not keep polling?</summary>
+
+Polling costs a query per client per second even when nothing changes. Subscriptions cost nothing while idle.
+
+</details>
+
+---
+
+#### Small print
+
+Footnote-sized heading above, a hard<br>line break here, H<sub>2</sub>O and x<sup>2</sup>, and nothing beyond GitHub-flavoured markdown.
+</script>
+
+<script type="module">
+  import { markdown, renderMarkdown } from "./parts/text.js";
+
+  // Fenced blocks are highlighted when the code library is saved too; the page works without it.
+  let highlight;
+  try {
+    highlight = (await import("./~lib/personal/code/parts/code.js")).highlight;
+  } catch {}
+
+  // Images must be data:, blob: or files of the canvas folder. This one is drawn here.
+  const bars = [38, 52, 47, 66, 72, 61, 88].map((h, i) => `<rect x="${24 + i * 46}" y="${110 - h}" width="30" height="${h}" rx="4" fill="#6366f1" opacity="${0.45 + i * 0.08}"/>`).join("");
+  const image = "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="360" height="130" viewBox="0 0 360 130"><rect width="360" height="130" rx="10" fill="#6366f1" opacity="0.08"/>${bars}</svg>`);
+
+  const source = document.getElementById("source").textContent.replace("{{IMAGE}}", image);
+  renderMarkdown(document.getElementById("doc"), source, { highlight });
+
+  const hostile = [
+    "Looks like an ordinary reply.",
+    "",
+    "<script>window.__pwned = 'script'<\/script>",
+    "",
+    "<img alt=\"a pixel\" src=\"https://evil.example/pixel.gif\" onerror=\"window.__pwned = 'onerror'\">",
+    "",
+    "![tracking pixel](https://evil.example/t.gif?user=1)",
+    "",
+    "[a javascript link](javascript:window.__pwned='link')",
+    "",
+    "<a href=\"https://example.com/docs\" onclick=\"window.__pwned = 'onclick'\" target=\"_blank\">a normal link, minus its handler</a>",
+    "",
+    "<iframe src=\"https://evil.example/\"></iframe>",
+    "",
+    "<svg onload=\"window.__pwned = 'svg'\"><circle r=\"40\"/></svg>",
+    "",
+    "<style>body { display: none }</style>",
+    "",
+    "<div style=\"position:fixed;inset:0;background:red\" id=\"checks\">an overlay that would cover the page</div>",
+    "",
+    "<form action=\"https://evil.example/login\"><input name=\"password\"><button>Sign in</button></form>",
+    "",
+  ].join("\n");
+  const safe = markdown(hostile);
+  document.getElementById("hostile-source").textContent = hostile;
+  document.getElementById("hostile-html").textContent = safe.trim();
+  const out = document.getElementById("hostile-out");
+  out.className = "prose";
+  out.innerHTML = safe;
+
+  const all = [...out.querySelectorAll("*")];
+  const attrs = all.flatMap((el) => [...el.attributes].map((a) => [el, a.name, a.value]));
+  const checks = [
+    ["No script, style, iframe, svg or form element", !out.querySelector("script,style,iframe,svg,form,button")],
+    ["No on… event handler attributes", !attrs.some(([, name]) => name.startsWith("on"))],
+    ["No javascript: URL", !attrs.some(([, , value]) => /^\s*javascript:/i.test(value))],
+    ["No remote image or other src", !attrs.some(([, name, value]) => name === "src" && /^(https?:)?\/\//i.test(value))],
+    ["No inline style", !attrs.some(([, name]) => name === "style")],
+    ["Page ids cannot be shadowed", document.querySelectorAll("#checks").length === 1],
+    ["Links keep rel=noopener", [...out.querySelectorAll("a[href]")].every((a) => a.rel.includes("noopener"))],
+    ["No injected code ran", window.__pwned === undefined],
+  ];
+  document.getElementById("checks").innerHTML = checks.map(([text, ok]) => `<li class="${ok ? "" : "bad"}">${text}</li>`).join("");
+  if (checks.some(([, ok]) => !ok)) console.error("text sample: a hostile input check failed", checks.filter(([, ok]) => !ok).map(([text]) => text));
+
+  window.__sampleReady = true;
+</script>
+</body>
+</html>

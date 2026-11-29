@@ -1,0 +1,283 @@
+/* Native controls styled to the app. No JavaScript.
+   Every selector is wrapped in :where() (zero specificity), so a Tailwind utility or any page
+   rule overrides it. Link this file after nothing in particular; it only needs the app's variables. */
+
+/* ---- dialog ---- */
+:where(dialog) {
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.28);
+}
+:where(dialog)::backdrop { background: rgb(0 0 0 / 0.5); }
+:where(dialog, [popover]) > :where(:first-child) { margin-top: 0; }
+:where(dialog, [popover]) > :where(:last-child) { margin-bottom: 0; }
+:where(dialog) :where(footer) { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+:where(dialog:focus-visible) { outline: none; }
+
+/* ---- popover ---- */
+:where([popover]) {
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+}
+/* A popover opened by a `popovertarget` button is anchored to that button and drops below it. */
+@supports (position-area: block-end) {
+  :where([popover]) {
+    inset: auto;
+    margin: 4px 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+/* Menu rows: <div popover role="menu"><button role="menuitem">. */
+:where([role="menu"]) { display: grid; min-width: 10rem; }
+:where([popover]:not(:popover-open)) { display: none; }
+:where([role="menuitem"]) {
+  justify-content: flex-start;
+  min-height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  border-radius: calc(var(--radius) - 4px);
+  background: transparent;
+  color: inherit;
+  font-weight: 400;
+}
+:where([role="menuitem"]:hover:not(:disabled)) { background: var(--accent-surface); color: var(--accent-surface-foreground); filter: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(dialog[open], [popover]:popover-open) { transition: opacity 0.12s ease-out, translate 0.12s ease-out; }
+  @starting-style {
+    :where(dialog[open], [popover]:popover-open) { opacity: 0; translate: 0 4px; }
+  }
+}
+
+/* ---- details ---- */
+:where(summary) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: calc(var(--radius) - 4px);
+  list-style: none;
+}
+:where(summary)::-webkit-details-marker { display: none; }
+:where(summary)::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px 0 2px;
+  border: solid var(--muted-foreground);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: -45deg;
+  transition: rotate 0.12s;
+}
+:where(details[open] > summary)::before { rotate: 45deg; }
+
+/* ---- select ---- */
+:where(select:not([multiple], [size])) {
+  appearance: none;
+  padding-right: 28px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 10px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+/* Where the browser supports it, the option list is drawn by the page, in the app's colours. */
+@supports (appearance: base-select) {
+  :where(select:not([multiple], [size])) {
+    appearance: base-select;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 10px;
+    background-image: none;
+  }
+  :where(select)::picker(select) {
+    appearance: base-select;
+    margin: 4px 0;
+    /* The browser default picks the side with most room, which is often above. Prefer below. */
+    position-try-order: normal;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+  }
+  :where(select)::picker-icon {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin: -3px 3px 0 auto;
+    border: solid var(--muted-foreground);
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+  }
+  :where(select:not([multiple], [size]) option) {
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: calc(var(--radius) - 4px);
+    background: transparent;
+    color: inherit;
+  }
+  :where(select:not([multiple], [size]) option:is(:hover, :focus-visible)) {
+    background: var(--accent-surface);
+    color: var(--accent-surface-foreground);
+    outline: none;
+  }
+  :where(select:not([multiple], [size]) option)::checkmark { order: 1; margin-left: auto; color: var(--accent); }
+}
+
+/* ---- checkbox, radio, switch ---- */
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid color-mix(in oklab, var(--foreground) 22%, var(--input));
+  border-radius: 4px;
+  background: var(--background);
+  vertical-align: -3px;
+  cursor: pointer;
+}
+:where(input[type="radio"]) { border-radius: 50%; }
+:where(input[type="checkbox"], input[type="radio"])::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--accent-foreground);
+  clip-path: polygon(13% 48%, 3% 60%, 40% 92%, 98% 22%, 86% 12%, 39% 68%);
+  scale: 0;
+}
+:where(input[type="radio"])::before { width: 6px; height: 6px; border-radius: 50%; clip-path: none; }
+:where(input[type="checkbox"]:indeterminate)::before { width: 8px; height: 2px; clip-path: none; scale: 1; }
+:where(input[type="checkbox"], input[type="radio"]):where(:checked, :indeterminate) {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+:where(input[type="checkbox"], input[type="radio"]):where(:checked)::before { scale: 1; }
+
+/* <input type="checkbox" role="switch"> */
+:where(input[type="checkbox"][role="switch"]) {
+  place-content: center start;
+  width: 28px;
+  padding: 0 1px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 22%, var(--input));
+  border-color: transparent;
+}
+:where(input[type="checkbox"][role="switch"])::before {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--background);
+  clip-path: none;
+  scale: 1;
+  transition: translate 0.12s;
+}
+:where(input[type="checkbox"][role="switch"]:checked) { background: var(--accent); }
+:where(input[type="checkbox"][role="switch"]:checked)::before { background: var(--accent-foreground); translate: 12px 0; }
+
+/* ---- range ---- */
+/* The thumb paints the track through border-image, filled on its left; the input clips it. */
+:where(input[type="range"]) {
+  appearance: none;
+  height: 16px;
+  margin: 0;
+  border-radius: 999px;
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+:where(input[type="range"])::-webkit-slider-runnable-track { height: 16px; }
+:where(input[type="range"])::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--background);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-image: linear-gradient(90deg, var(--accent) 50%, var(--border) 0) 0 1 / calc(50% - 2px) 100vw / 0 100vw;
+}
+:where(input[type="range"])::-moz-range-track { height: 4px; border-radius: 999px; background: var(--border); }
+:where(input[type="range"])::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--accent); }
+:where(input[type="range"])::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--background);
+}
+
+/* ---- progress, meter ---- */
+:where(progress, meter) {
+  appearance: none;
+  display: inline-block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  vertical-align: middle;
+}
+:where(progress)::-webkit-progress-bar { background: transparent; }
+:where(progress)::-webkit-progress-value { border-radius: 999px; background: var(--accent); }
+:where(progress)::-moz-progress-bar { border-radius: 999px; background: var(--accent); }
+/* No value: a still gradient instead of the browser's endless animation. */
+:where(progress:indeterminate) { background: linear-gradient(90deg, var(--border), var(--accent), var(--border)); }
+:where(meter)::-webkit-meter-inner-element { display: block; }
+:where(meter)::-webkit-meter-bar { height: 6px; border: 0; border-radius: 0; background: transparent; }
+:where(meter)::-webkit-meter-optimum-value { border-radius: 999px; background: var(--success); }
+:where(meter)::-webkit-meter-suboptimum-value { border-radius: 999px; background: var(--warning); }
+:where(meter)::-webkit-meter-even-less-good-value { border-radius: 999px; background: var(--destructive); }
+:where(meter)::-moz-meter-bar { border-radius: 999px; background: var(--success); }
+:where(meter:-moz-meter-sub-optimum)::-moz-meter-bar { background: var(--warning); }
+:where(meter:-moz-meter-sub-sub-optimum)::-moz-meter-bar { background: var(--destructive); }
+
+/* ---- tabs: <div role="tablist"><button role="tab" aria-selected="true"> ... <div role="tabpanel"> ---- */
+:where([role="tablist"]) {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+:where([role="tab"]) {
+  min-height: 26px;
+  padding: 0 12px;
+  border-color: transparent;
+  border-radius: calc(var(--radius) - 4px);
+  background: transparent;
+  color: var(--muted-foreground);
+}
+:where([role="tab"]:hover:not(:disabled)) { color: var(--foreground); filter: none; }
+:where([role="tab"][aria-selected="true"]) {
+  border-color: var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+:where([role="tabpanel"]) { margin-top: 12px; }
+
+/* ---- focus ---- */
+:where(summary, select, input[type="checkbox"], input[type="radio"], input[type="range"], [role="tab"], [role="menuitem"]):where(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

@@ -1,0 +1,185 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Canvas kit</title>
+<script src="./parts/tailwind-theme.js"></script>
+<script src="./parts/tailwind.js"></script>
+<link rel="stylesheet" href="./parts/controls.css">
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+  // In another canvas these imports start with ./~lib/personal/kit/parts/ instead of ./parts/.
+  import { html, render, useState, useRef, useSignal, useComputed } from "./parts/preact.js";
+  import { useCanvasState, useCall, useThemeTokens } from "./parts/hooks.js";
+  import { isDark } from "./parts/theme.js";
+  import { toast, ago } from "./parts/kit.js";
+
+  const Card = ({ title, hint, children }) => html`
+    <section class="rounded-lg border border-border bg-card p-4 text-card-foreground">
+      <div class="mb-3 flex items-baseline justify-between gap-3">
+        <h2 class="m-0 text-sm font-semibold">${title}</h2>
+        <span class="font-mono text-xs text-muted-foreground">${hint}</span>
+      </div>
+      ${children}
+    </section>`;
+
+  const Stat = ({ label, value, tone = "text-foreground" }) => html`
+    <div class="rounded-md border border-border bg-background px-3 py-2">
+      <div class="text-xs text-muted-foreground">${label}</div>
+      <div class=${`text-xl font-semibold tabular-nums ${tone}`}>${value}</div>
+    </div>`;
+
+  // useCall: a read function declared in canvas.json, called on mount and every five seconds.
+  function Live() {
+    const { data, error, loading, refresh } = useCall("status", undefined, { every: 5000 });
+    const used = data ? 1 - data.free / data.total : 0;
+    return html`
+      <${Card} title="Live data" hint="useCall(name, args, { every })">
+        <div class="grid grid-cols-3 gap-2">
+          <${Stat} label="Load, 1 min" value=${data ? data.load[0].toFixed(2) : "–"} />
+          <${Stat} label="Memory used" value=${data ? `${Math.round(used * 100)}%` : "–"}
+            tone=${used > 0.9 ? "text-destructive-foreground" : "text-success-foreground"} />
+          <${Stat} label="Updated" value=${data ? ago(data.at) : "–"} />
+        </div>
+        <div class="mt-3 flex items-center gap-3">
+          <meter class="flex-1" min="0" max="1" low="0.7" high="0.9" optimum="0.2" value=${used}></meter>
+          <button onClick=${refresh} disabled=${loading}>${loading ? "Loading" : "Refresh"}</button>
+        </div>
+        ${error && html`<p class="mt-3 mb-0 rounded-md bg-destructive-surface px-3 py-2 text-xs text-destructive-foreground">${error.message}</p>`}
+      <//>`;
+  }
+
+  // useCanvasState: state the agent can read and write, shared with the page.
+  function Shared() {
+    const [state, setState] = useCanvasState();
+    const count = state.count ?? 0;
+    return html`
+      <${Card} title="Shared state" hint="useCanvasState()">
+        <div class="flex flex-wrap items-center gap-2">
+          <button onClick=${() => setState({ count: count - 1 })}>−</button>
+          <span class="min-w-10 text-center text-xl font-semibold tabular-nums">${count}</span>
+          <button onClick=${() => setState({ count: count + 1 })}>+</button>
+          <input class="min-w-0 flex-1" placeholder="A note the agent can read" value=${state.note ?? ""}
+            onChange=${(event) => setState({ note: event.target.value })} />
+        </div>
+        <pre class="mt-3 mb-0 text-xs">${JSON.stringify(state)}</pre>
+      <//>`;
+  }
+
+  // useThemeTokens: resolved hex colours, re-rendered when the app changes theme.
+  function Theme() {
+    const tokens = useThemeTokens();
+    return html`
+      <${Card} title="Theme" hint="useThemeTokens()">
+        <div class="grid grid-cols-6 gap-2">
+          ${[1, 2, 3, 4, 5, 6].map((i) => html`
+            <div>
+              <div class="h-8 rounded-md" style=${`background: var(--chart-${i})`}></div>
+              <div class="mt-1 truncate font-mono text-xs text-muted-foreground">${tokens[`chart-${i}`]}</div>
+            </div>`)}
+        </div>
+        <p class="mt-3 mb-0 text-xs text-muted-foreground">
+          ${isDark() ? "Dark" : "Light"} appearance. Tailwind classes read the app's variables, so nothing here names a colour.
+          <span class="ml-1 hidden rounded-sm bg-accent-surface px-1.5 py-0.5 dark:inline">dark: variant on</span>
+        </p>
+      <//>`;
+  }
+
+  function Controls() {
+    const [tab, setTab] = useState("inputs");
+    const level = useSignal(40);
+    const percent = useComputed(() => `${level.value}%`);
+    const tabs = [["inputs", "Inputs"], ["feedback", "Feedback"], ["disclosure", "Disclosure"]];
+    return html`
+      <${Card} title="Native controls" hint="controls.css">
+        <div role="tablist">
+          ${tabs.map(([id, label]) => html`
+            <button role="tab" aria-selected=${String(tab === id)} onClick=${() => setTab(id)}>${label}</button>`)}
+        </div>
+        <div role="tabpanel">
+          ${tab === "inputs" && html`
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="grid gap-1 text-xs text-muted-foreground">Environment
+                <select><option>Production</option><option>Staging</option><option>Local</option></select>
+              </label>
+              <label class="grid gap-1 text-xs text-muted-foreground">Search
+                <input placeholder="Filter by name" />
+              </label>
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <label class="flex items-center gap-2 font-normal"><input type="checkbox" checked /> Checked</label>
+                <label class="flex items-center gap-2 font-normal"><input type="checkbox" /> Unchecked</label>
+                <label class="flex items-center gap-2 font-normal"><input type="checkbox" role="switch" checked /> Switch</label>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <label class="flex items-center gap-2 font-normal"><input type="radio" name="size" checked /> Small</label>
+                <label class="flex items-center gap-2 font-normal"><input type="radio" name="size" /> Large</label>
+              </div>
+            </div>`}
+          ${tab === "feedback" && html`
+            <div class="grid gap-3">
+              <label class="flex items-center gap-3 text-xs text-muted-foreground">Level
+                <input class="flex-1" type="range" min="0" max="100" value=${level}
+                  onInput=${(event) => { level.value = Number(event.target.value); }} />
+                <span class="w-10 text-right font-mono tabular-nums text-foreground">${percent}</span>
+              </label>
+              <label class="flex items-center gap-3 text-xs text-muted-foreground">Progress
+                <progress max="100" value=${level}></progress></label>
+              <label class="flex items-center gap-3 text-xs text-muted-foreground">Meter
+                <meter min="0" max="100" low="50" high="80" optimum="10" value=${level}></meter></label>
+            </div>`}
+          ${tab === "disclosure" && html`
+            <details open>
+              <summary>What the kit adds</summary>
+              <p class="m-0 text-muted-foreground">Preact with htm and signals, canvas hooks, a Tailwind theme and these controls. Everything else is the standard API of each library.</p>
+            </details>`}
+        </div>
+      <//>`;
+  }
+
+  function Overlays() {
+    const dialog = useRef();
+    const [name, setName] = useState("Nightly build");
+    return html`
+      <${Card} title="Dialog and popover" hint="dialog.showModal(), popovertarget">
+        <div class="flex flex-wrap items-center gap-2">
+          <button onClick=${() => dialog.current.showModal()}>Rename…</button>
+          <button popovertarget="more" aria-haspopup="menu">More</button>
+          <span class="text-muted-foreground">Name: <b class="font-medium text-foreground">${name}</b></span>
+        </div>
+        <div id="more" popover role="menu">
+          ${["Duplicate", "Archive", "Copy link"].map((label) => html`
+            <button role="menuitem" popovertarget="more" popovertargetaction="hide" onClick=${() => toast(label)}>${label}</button>`)}
+        </div>
+        <dialog ref=${dialog} aria-labelledby="rename-title">
+          <h3 id="rename-title">Rename</h3>
+          <p class="text-muted-foreground">A modal native dialog: focus is trapped and Escape closes it.</p>
+          <input id="rename-input" class="w-full" value=${name} />
+          <footer>
+            <button onClick=${() => dialog.current.close()}>Cancel</button>
+            <button class="border-transparent bg-primary text-primary-foreground" onClick=${() => {
+              setName(dialog.current.querySelector("input").value);
+              dialog.current.close();
+            }}>Save</button>
+          </footer>
+        </dialog>
+      <//>`;
+  }
+
+  const App = () => html`
+    <div class="mx-auto grid max-w-3xl gap-3">
+      <header class="mb-1">
+        <h1 class="m-0 text-lg font-semibold">Canvas kit</h1>
+        <p class="m-0 text-muted-foreground">Preact, canvas hooks, Tailwind and native controls for canvases. This page is the live sample; read <code>README.md</code> beside it.</p>
+      </header>
+      <${Live} />
+      <div class="grid gap-3 md:grid-cols-2"><${Shared} /><${Theme} /></div>
+      <${Controls} />
+      <${Overlays} />
+    </div>`;
+
+  render(html`<${App} />`, document.getElementById("app"));
+</script>
+</body>
+</html>

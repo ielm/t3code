@@ -1,0 +1,15 @@
+{
+  "title": "Canvas kit",
+  "description": "LIB: core kit for canvases. Preact 11.2.0 + htm 3.1.1 + @preact/signals 2.11.4 (preact.js), canvas hooks useCanvasState/useCall/useThemeTokens (hooks.js), Tailwind 4.3.5 browser build mapped to the app theme (tailwind.js + tailwind-theme.js), styled native dialog/popover/select/checkbox/range/tabs (controls.css), hex theme tokens (theme.js), poll/toast/ago (kit.js). Read README.md in the personal \"kit\" canvas",
+  "functions": {
+    "status": {
+      "command": [
+        "node",
+        "-e",
+        "const os=require('os');console.log(JSON.stringify({at:Date.now(),load:os.loadavg(),free:os.freemem(),total:os.totalmem()}))"
+      ],
+      "kind": "read",
+      "timeoutSeconds": 10
+    }
+  }
+}

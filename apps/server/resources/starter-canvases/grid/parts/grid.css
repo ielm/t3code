@@ -1,0 +1,323 @@
+/* Theme bridge: Tabulator 6.7 base sheet (tabulator.min.css) -> the app's theme variables.
+   Load after tabulator.min.css (grid.js does both). Every colour is a var() or color-mix(), so it
+   follows light, dark and theme changes with no script. Override the --grid-* variables to adjust. */
+
+.tabulator {
+  --grid-surface: var(--card);
+  --grid-text: var(--card-foreground, var(--foreground));
+  --grid-line: var(--border);
+  --grid-head: color-mix(in srgb, var(--foreground) 4%, var(--card));
+  --grid-hover: color-mix(in srgb, var(--foreground) 6%, var(--card));
+  --grid-selected: color-mix(in srgb, var(--accent) 14%, var(--card));
+  --grid-selected-hover: color-mix(in srgb, var(--accent) 22%, var(--card));
+  --grid-dim: var(--muted-foreground);
+  --grid-row-height: 34px;
+
+  border: 1px solid var(--grid-line);
+  border-radius: var(--radius);
+  background-color: var(--grid-surface);
+  color: var(--grid-text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Header */
+.tabulator .tabulator-header {
+  border-bottom: 1px solid var(--grid-line);
+  background-color: var(--grid-head);
+  color: var(--grid-dim);
+  font-weight: 500;
+}
+.tabulator .tabulator-header .tabulator-col {
+  border-right: 1px solid transparent;
+  background: var(--grid-head);
+}
+.tabulator .tabulator-header:hover .tabulator-col { border-right-color: var(--grid-line); }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: 7px 10px; }
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable.tabulator-col-sorter-element:hover {
+  background-color: var(--grid-hover);
+  color: var(--grid-text);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-moving {
+  border: 1px solid var(--ring);
+  background: var(--grid-hover);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-col-group .tabulator-col-group-cols { border-top-color: var(--grid-line); }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content .tabulator-col-title .tabulator-title-editor {
+  border: 1px solid var(--input, var(--grid-line));
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* Sort arrows: quiet until the column is sorted. */
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="none"] .tabulator-col-content .tabulator-col-sorter .tabulator-arrow {
+  border-bottom-color: color-mix(in srgb, var(--grid-dim) 45%, transparent);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="ascending"] .tabulator-col-content .tabulator-col-sorter .tabulator-arrow,
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort] .tabulator-col-content .tabulator-col-sorter.tabulator-col-sorter-element .tabulator-arrow:hover {
+  border-bottom-color: var(--grid-text);
+}
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="descending"] .tabulator-col-content .tabulator-col-sorter .tabulator-arrow,
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable[aria-sort="descending"] .tabulator-col-content .tabulator-col-sorter.tabulator-col-sorter-element .tabulator-arrow:hover {
+  border-top-color: var(--grid-text);
+}
+
+/* Header filters. The canvas base sheet gives inputs a 32px minimum height; the grid wants less. */
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter { margin-top: 6px; }
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter input,
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter select {
+  min-height: 26px;
+  padding: 2px 8px !important;
+  border: 1px solid var(--input, var(--grid-line));
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 400;
+}
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter input::placeholder { color: var(--grid-dim); opacity: 0.8; }
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter input:focus,
+.tabulator .tabulator-header .tabulator-col .tabulator-header-filter select:focus {
+  border-color: var(--ring);
+  outline: 2px solid color-mix(in srgb, var(--ring) 35%, transparent);
+  outline-offset: 0;
+}
+
+/* Frozen columns and calculation rows */
+.tabulator .tabulator-header .tabulator-frozen.tabulator-frozen-left,
+.tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-left { border-right: 1px solid var(--grid-line); }
+.tabulator .tabulator-header .tabulator-frozen.tabulator-frozen-right,
+.tabulator-row .tabulator-cell.tabulator-frozen.tabulator-frozen-right { border-left: 1px solid var(--grid-line); }
+.tabulator .tabulator-header .tabulator-calcs-holder,
+.tabulator .tabulator-footer .tabulator-calcs-holder,
+.tabulator .tabulator-header .tabulator-calcs-holder .tabulator-row,
+.tabulator .tabulator-footer .tabulator-calcs-holder .tabulator-row,
+.tabulator .tabulator-tableholder .tabulator-table .tabulator-row.tabulator-calcs {
+  border-color: var(--grid-line);
+  background: var(--grid-head) !important;
+  font-weight: 600;
+}
+
+/* Body. The base sheet paints the table and each row white and separates cells with grey lines:
+   every one of those is replaced, otherwise white seams show between rows on a dark theme. */
+.tabulator .tabulator-tableholder { background-color: var(--grid-surface); }
+.tabulator .tabulator-tableholder .tabulator-table {
+  background-color: var(--grid-surface);
+  color: var(--grid-text);
+}
+.tabulator .tabulator-tableholder .tabulator-placeholder .tabulator-placeholder-contents {
+  color: var(--grid-dim);
+  font-size: 14px;
+  font-weight: 400;
+}
+.tabulator-row,
+.tabulator-row.tabulator-row-even {
+  min-height: var(--grid-row-height);
+  border-bottom: 1px solid var(--grid-line);
+  background-color: var(--grid-surface);
+}
+.tabulator-row .tabulator-cell {
+  padding: 7px 10px;
+  border-right: 1px solid transparent;
+}
+@media (hover: hover) {
+  .tabulator-row.tabulator-selectable:hover { background-color: var(--grid-hover); }
+  .tabulator-row.tabulator-selected:hover { background-color: var(--grid-selected-hover); }
+}
+.tabulator-row.tabulator-selected { background-color: var(--grid-selected); }
+.tabulator-row .tabulator-cell:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.tabulator-row.tabulator-row-moving { border: 1px solid var(--ring); background: var(--grid-surface); }
+.tabulator-row.tabulator-moving { border-color: var(--grid-line); }
+.tabulator-row .tabulator-cell.tabulator-row-header {
+  border-right-color: var(--grid-line);
+  border-bottom-color: var(--grid-line);
+  background: var(--grid-head);
+  color: var(--grid-dim);
+}
+.tabulator-row .tabulator-cell.tabulator-row-handle .tabulator-row-handle-box .tabulator-row-handle-bar { background: var(--grid-dim); }
+.tabulator-row .tabulator-responsive-collapse { border-color: var(--grid-line); }
+.tabulator-row .tabulator-cell .tabulator-responsive-collapse-toggle { background: var(--grid-dim); color: var(--grid-surface); }
+.tabulator-row .tabulator-cell .tabulator-responsive-collapse-toggle svg { stroke: var(--grid-surface); }
+.tabulator-row .tabulator-cell .tabulator-tick { fill: var(--success); }
+.tabulator-row .tabulator-cell .tabulator-cross { fill: var(--destructive); }
+
+/* Editors and their error state */
+.tabulator-row .tabulator-cell.tabulator-editing {
+  border: 1px solid var(--ring);
+  outline: 2px solid color-mix(in srgb, var(--ring) 35%, transparent);
+  outline-offset: 0;
+  background: var(--background);
+}
+.tabulator-row .tabulator-cell.tabulator-editing input,
+.tabulator-row .tabulator-cell.tabulator-editing select,
+.tabulator-row .tabulator-cell.tabulator-editing textarea {
+  min-height: 0;
+  height: 100%;
+  padding: 7px 10px !important;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  outline: none;
+}
+.tabulator-row .tabulator-cell.tabulator-validation-fail {
+  border: 1px solid var(--destructive);
+  outline: 2px solid color-mix(in srgb, var(--destructive) 35%, transparent);
+  outline-offset: 0;
+  background: var(--destructive-surface, color-mix(in srgb, var(--destructive) 12%, var(--grid-surface)));
+}
+.tabulator-row .tabulator-cell.tabulator-validation-fail input,
+.tabulator-row .tabulator-cell.tabulator-validation-fail select { color: var(--destructive-foreground, var(--destructive)); }
+
+/* Group headers */
+.tabulator-row.tabulator-group {
+  min-height: var(--grid-row-height);
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--grid-line);
+  background: var(--grid-head);
+  color: var(--grid-text);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .tabulator-row.tabulator-group:hover { background-color: var(--grid-hover); }
+}
+.tabulator-row.tabulator-group span { margin-left: 8px; color: var(--grid-dim); font-weight: 400; }
+.tabulator-row.tabulator-group .tabulator-arrow { border-left-color: var(--grid-dim); }
+.tabulator-row.tabulator-group.tabulator-group-visible .tabulator-arrow { border-top-color: var(--grid-dim); border-left-color: transparent; }
+
+/* Data tree */
+.tabulator-row .tabulator-cell .tabulator-data-tree-branch { border-color: var(--grid-line); }
+.tabulator-row .tabulator-cell .tabulator-data-tree-control {
+  border-color: var(--grid-dim);
+  background: transparent;
+}
+.tabulator-row .tabulator-cell .tabulator-data-tree-control:hover { background: var(--grid-hover); }
+.tabulator-row .tabulator-cell .tabulator-data-tree-control .tabulator-data-tree-control-collapse::after,
+.tabulator-row .tabulator-cell .tabulator-data-tree-control .tabulator-data-tree-control-expand,
+.tabulator-row .tabulator-cell .tabulator-data-tree-control .tabulator-data-tree-control-expand::after { background: var(--grid-text); }
+
+/* Range selection (spreadsheet mode) */
+.tabulator .tabulator-header .tabulator-col.tabulator-range-highlight,
+.tabulator-row.tabulator-range-highlight .tabulator-cell.tabulator-range-row-header { background-color: var(--grid-hover); color: var(--grid-text); }
+.tabulator .tabulator-header .tabulator-col.tabulator-range-selected,
+.tabulator-row.tabulator-range-selected .tabulator-cell.tabulator-range-row-header,
+.tabulator-row.tabulator-range-highlight.tabulator-range-selected .tabulator-cell.tabulator-range-row-header { background-color: var(--primary); color: var(--primary-foreground, #fff); }
+.tabulator-row .tabulator-cell.tabulator-range-selected:not(.tabulator-range-only-cell-selected):not(.tabulator-range-row-header) { background-color: var(--grid-selected); }
+.tabulator .tabulator-tableholder .tabulator-range-overlay .tabulator-range,
+.tabulator .tabulator-tableholder .tabulator-range-overlay .tabulator-range-cell-active { border-color: var(--ring); }
+.tabulator-range-fill-handle { background-color: var(--ring); }
+
+/* Footer and pagination. Page buttons are <button>s, so the canvas base sheet styles them first. */
+.tabulator .tabulator-footer {
+  border-top: 1px solid var(--grid-line);
+  background-color: var(--grid-head);
+  color: var(--grid-dim);
+  font-weight: 400;
+}
+.tabulator .tabulator-footer .tabulator-footer-contents { padding: 6px 10px; }
+.tabulator .tabulator-footer .tabulator-paginator { color: var(--grid-dim); }
+.tabulator .tabulator-footer .tabulator-page-size {
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--input, var(--grid-line));
+  border-radius: calc(var(--radius) - 4px);
+  background: var(--background);
+  color: var(--foreground);
+}
+.tabulator .tabulator-footer .tabulator-page {
+  display: inline-block;
+  min-width: 26px;
+  min-height: 26px;
+  margin: 0 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--grid-line);
+  border-radius: calc(var(--radius) - 4px);
+  background: transparent;
+  color: var(--grid-text);
+  font-weight: 400;
+  filter: none;
+}
+.tabulator .tabulator-footer .tabulator-page.active {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+.tabulator .tabulator-footer .tabulator-page:not(disabled):not(.active):not(:disabled):hover {
+  background: var(--grid-hover);
+  color: var(--grid-text);
+}
+.tabulator .tabulator-footer .tabulator-spreadsheet-tabs .tabulator-spreadsheet-tab { border-color: var(--grid-line); }
+.tabulator .tabulator-footer .tabulator-spreadsheet-tabs .tabulator-spreadsheet-tab.tabulator-spreadsheet-tab-active { background: var(--grid-surface); color: var(--grid-text); }
+
+/* Resize guides, loader and alert overlay */
+.tabulator .tabulator-col-resize-guide,
+.tabulator .tabulator-row-resize-guide { background-color: var(--ring); opacity: 1; }
+.tabulator .tabulator-alert { background: color-mix(in srgb, var(--background) 70%, transparent); }
+.tabulator .tabulator-alert .tabulator-alert-msg {
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  background: var(--popover);
+  font-size: 14px;
+  font-weight: 500;
+}
+.tabulator .tabulator-alert .tabulator-alert-msg.tabulator-alert-state-msg { border: 1px solid var(--grid-line); color: var(--popover-foreground, var(--foreground)); }
+.tabulator .tabulator-alert .tabulator-alert-msg.tabulator-alert-state-error { border: 1px solid var(--destructive); color: var(--destructive-foreground, var(--destructive)); }
+
+/* Toggle formatter */
+.tabulator-toggle { border-color: var(--grid-line); background: var(--secondary); }
+.tabulator-toggle.tabulator-toggle-on { background: var(--primary); }
+.tabulator-toggle .tabulator-toggle-switch { border-color: var(--grid-line); background: #fff; }
+
+/* Popups: menus, list editors, header popups. They are appended to <body>, outside .tabulator. */
+.tabulator-popup-container {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--popover);
+  color: var(--popover-foreground, var(--foreground));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  font-size: 13px;
+}
+.tabulator-menu .tabulator-menu-item:not(.tabulator-menu-item-disabled):hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.tabulator-menu .tabulator-menu-item.tabulator-menu-item-submenu::after { border-color: var(--muted-foreground); }
+.tabulator-menu .tabulator-menu-separator,
+.tabulator-edit-list .tabulator-edit-list-group { border-color: var(--border); }
+.tabulator-edit-list .tabulator-edit-list-item,
+.tabulator-edit-list .tabulator-edit-list-placeholder { color: var(--popover-foreground, var(--foreground)); }
+.tabulator-edit-list .tabulator-edit-list-group { color: var(--muted-foreground); }
+.tabulator-edit-list .tabulator-edit-list-item.active,
+.tabulator-edit-list .tabulator-edit-list-item:hover { background: var(--primary); color: var(--primary-foreground, #fff); }
+.tabulator-edit-list .tabulator-edit-list-item.focused { outline: 1px solid var(--ring); }
+
+/* Formatters added by grid.js */
+.grid-pill {
+  --tone: var(--muted-foreground);
+  --tone-text: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
+  color: var(--tone-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.grid-pill::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+  content: "";
+}
+.grid-pill[data-tone="success"] { --tone: var(--success); --tone-text: var(--success-foreground, var(--success)); }
+.grid-pill[data-tone="warning"] { --tone: var(--warning); --tone-text: var(--warning-foreground, var(--warning)); }
+.grid-pill[data-tone="destructive"] { --tone: var(--destructive); --tone-text: var(--destructive-foreground, var(--destructive)); }
+.grid-pill[data-tone="info"] { --tone: var(--info); --tone-text: var(--info-foreground, var(--info)); }
+.grid-pill[data-tone="accent"] { --tone: var(--accent); --tone-text: var(--accent); }
+.grid-time { color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid-spark { display: inline-block; width: 100%; height: 20px; vertical-align: middle; }

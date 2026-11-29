@@ -1,0 +1,68 @@
+/* highlight.js and diff2html in the app's theme. Loaded by code.js; one file covers light and dark. */
+@import url("./diff2html.min.css");
+
+/* Syntax colours. Plain CSS, so theme values in any colour format work. */
+.hljs { color: var(--code-foreground, var(--foreground)); background: none; }
+pre:has(> code.hljs) { tab-size: 2; line-height: 1.55; }
+.hljs-comment, .hljs-quote, .hljs-meta .hljs-comment { color: var(--muted-foreground); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-template-tag, .hljs-meta .hljs-keyword { color: var(--chart-4); }
+.hljs-string, .hljs-regexp, .hljs-char.escape_, .hljs-template-string, .hljs-meta .hljs-string { color: var(--chart-2); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-link { color: var(--chart-3); }
+.hljs-title, .hljs-title.function_, .hljs-title.class_, .hljs-section, .hljs-selector-id, .hljs-selector-class { color: var(--chart-1); }
+.hljs-built_in, .hljs-type, .hljs-class .hljs-title { color: var(--chart-6); }
+.hljs-tag, .hljs-name, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-selector-attr, .hljs-selector-pseudo, .hljs-property { color: var(--chart-5); }
+.hljs-tag { color: var(--muted-foreground); }
+.hljs-meta, .hljs-operator, .hljs-punctuation, .hljs-params, .hljs-subst { color: inherit; }
+.hljs-addition { color: var(--success); }
+.hljs-deletion { color: var(--destructive); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
+
+/* diff2html reads these. code.js always asks for its light scheme, so the dark set is unused. */
+:root, .d2h-wrapper {
+  --d2h-bg-color: var(--background);
+  --d2h-border-color: var(--border);
+  --d2h-dim-color: var(--muted-foreground);
+  --d2h-line-border-color: var(--border);
+  --d2h-file-header-bg-color: var(--muted);
+  --d2h-file-header-border-color: var(--border);
+  --d2h-empty-placeholder-bg-color: var(--muted);
+  --d2h-empty-placeholder-border-color: var(--border);
+  --d2h-selected-color: color-mix(in srgb, var(--accent) 22%, var(--background));
+  --d2h-ins-bg-color: color-mix(in srgb, var(--success) 13%, var(--background));
+  --d2h-ins-border-color: color-mix(in srgb, var(--success) 30%, var(--background));
+  --d2h-ins-highlight-bg-color: color-mix(in srgb, var(--success) 36%, var(--background));
+  --d2h-ins-label-color: var(--success);
+  --d2h-del-bg-color: color-mix(in srgb, var(--destructive) 12%, var(--background));
+  --d2h-del-border-color: color-mix(in srgb, var(--destructive) 30%, var(--background));
+  --d2h-del-highlight-bg-color: color-mix(in srgb, var(--destructive) 34%, var(--background));
+  --d2h-del-label-color: var(--destructive);
+  --d2h-change-del-color: color-mix(in srgb, var(--destructive) 12%, var(--background));
+  --d2h-change-ins-color: color-mix(in srgb, var(--success) 13%, var(--background));
+  --d2h-change-label-color: var(--warning);
+  --d2h-info-bg-color: color-mix(in srgb, var(--info) 9%, var(--background));
+  --d2h-info-border-color: color-mix(in srgb, var(--info) 22%, var(--background));
+  --d2h-moved-label-color: var(--info);
+}
+
+.d2h-wrapper { color: var(--foreground); }
+.d2h-file-wrapper { margin-bottom: 0; border-radius: var(--radius); overflow: hidden; }
+.d2h-file-wrapper + .d2h-file-wrapper { margin-top: 12px; }
+.d2h-file-header { font-family: var(--font-sans); padding: 6px 10px; }
+.d2h-file-name { font-family: var(--font-mono); font-size: 12.5px; }
+.d2h-tag { background: transparent; }
+.d2h-diff-table, .d2h-code-line, .d2h-code-side-line, .d2h-code-linenumber, .d2h-code-side-linenumber { font-family: var(--font-mono); font-size: 12px; }
+.d2h-code-line, .d2h-code-side-line { color: var(--code-foreground, var(--foreground)); }
+.d2h-code-line-ctn .hljs, .d2h-code-line-ctn { background: none; }
+.d2h-info { color: var(--muted-foreground); }
+.d2h-files-diff { display: flex; }
+/* The base stylesheet gives every td padding and a bottom border; diff rows must stay flush. */
+.d2h-diff-table :is(td, th) { padding: 0; border-bottom: 0; }
+.d2h-diff-table td.d2h-info { border: 0; }
+
+/* Lines the page made clickable (the onLineClick option). */
+.d2h-clickable tr[data-line-id] { cursor: pointer; }
+.d2h-clickable tr[data-line-id]:hover > td { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--accent) 9%, transparent); }
+.d2h-clickable tr[data-line-id]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+tr[data-line-id][data-marked] > td { box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--warning) 16%, transparent); }
+tr[data-line-id][data-marked] > :is(.d2h-code-linenumber, .d2h-code-side-linenumber) { border-left: 3px solid var(--warning); }

@@ -1,0 +1,4 @@
+{
+  "title": "Text",
+  "description": "LIB: markdown for canvases. marked 18.2.1 parses, DOMPurify 3.4.18 sanitises, prose.css styles headings, lists, task lists, tables, quotes and code in the app theme. markdown(source) returns safe HTML, renderMarkdown(el, source) renders it. Read README.md in the personal \"text\" canvas"
+}

@@ -1,0 +1,4 @@
+{
+  "title": "Code",
+  "description": "LIB: syntax highlighting and diffs in the app theme. highlight.js 11.12.0 (common languages), diff2html 3.4.56 and jsdiff 9.0.0. highlight(el or string, language), diff(el, unifiedPatch, { sideBySide, onLineClick }) and diffText(el, before, after, { fileName }); every diff line has a stable data-line-id for click-to-comment. Read README.md in the personal \"code\" canvas"
+}

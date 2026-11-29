@@ -1,0 +1,4 @@
+{
+  "title": "Board",
+  "description": "LIB: kanban board and drag-to-reorder. SortableJS 1.15.7 plus board(el, { columns, cards, onMove }), which renders columns and cards from data and moves cards by drag, arrow keys or a menu on each card. Read README.md in the personal \"board\" canvas"
+}

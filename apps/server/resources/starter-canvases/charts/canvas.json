@@ -1,0 +1,4 @@
+{
+  "title": "Charts",
+  "description": "LIB: Apache ECharts 6.1.0 (full build, canvas and SVG renderers) with glue that themes it from the app tokens: chart(el, option) returns the raw ECharts instance, plus sparkline(), crossLine() thresholds and live() rolling windows for streaming. Write standard ECharts options. Read README.md in the personal \"charts\" canvas"
+}

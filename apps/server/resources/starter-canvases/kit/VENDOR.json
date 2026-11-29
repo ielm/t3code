@@ -1,0 +1,27 @@
+{
+  "parts/tailwind.js": {
+    "package": "@tailwindcss/browser",
+    "version": "4.3.5",
+    "path": "package/dist/index.global.js",
+    "sha256": "2d0753619d37bb4452761b874ffc6ae6429e9e051eb26f44c5ac83c7362fc7b1",
+    "licence": "MIT",
+    "licenceFile": "licenses/tailwindcss-LICENSE",
+    "modified": false
+  },
+  "parts/preact-htm-signals.js": {
+    "bundled": true,
+    "sha256": "f53021d3e4d16c243dd75f6d11237c96d71bdb15e19590efa086b34cd1c30a9c",
+    "packages": [
+      { "package": "preact", "version": "11.2.0", "paths": ["package/dist/preact.mjs", "package/hooks/dist/hooks.mjs"], "licence": "MIT", "licenceFile": "licenses/preact-LICENSE" },
+      { "package": "htm", "version": "3.1.1", "licence": "Apache-2.0", "licenceFile": "licenses/htm-LICENSE" },
+      { "package": "@preact/signals", "version": "2.11.4", "licence": "MIT", "licenceFile": "licenses/preact-signals-LICENSE" },
+      { "package": "@preact/signals-core", "version": "1.14.5", "licence": "MIT", "licenceFile": "licenses/preact-signals-core-LICENSE" }
+    ],
+    "why": "htm's own htm/preact/standalone file pins a 2022 Preact 10 without useId, Fragment, createPortal or signals.",
+    "build": {
+      "install": "npm install --save-exact preact@11.2.0 htm@3.1.1 @preact/signals@2.11.4 esbuild@0.28.2",
+      "entry.js": "import { h } from \"preact\";\nimport htm from \"htm\";\nexport * from \"preact\";\nexport * from \"preact/hooks\";\nexport * from \"@preact/signals\";\nexport const html = htm.bind(h);\n",
+      "command": "npx esbuild entry.js --bundle --format=esm --minify --target=es2022 --legal-comments=none --outfile=preact-htm-signals.js"
+    }
+  }
+}

@@ -110,6 +110,7 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as CanvasHttp from "./canvas/CanvasHttp.ts";
 import * as CanvasLayers from "./canvas/layers.ts";
+import * as StarterCanvases from "./canvas/StarterCanvases.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -1429,6 +1430,7 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
+      StarterCanvases.layer,
       HeapSnapshot.layer,
     );
 

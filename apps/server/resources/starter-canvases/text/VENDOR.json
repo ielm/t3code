@@ -1,0 +1,25 @@
+{
+  "obtained": "npm pack <package>@<version>, file copied unmodified from the tarball",
+  "files": [
+    {
+      "file": "parts/marked.esm.js",
+      "package": "marked",
+      "version": "18.2.1",
+      "tarballPath": "package/lib/marked.esm.js",
+      "sha256": "5371fea86fd0656b4fc7bea7c94c663109d82789b69433eeee78d42895aa44de",
+      "bytes": 52058,
+      "licence": "MIT",
+      "format": "ES module"
+    },
+    {
+      "file": "parts/purify.min.js",
+      "package": "dompurify",
+      "version": "3.4.18",
+      "tarballPath": "package/dist/purify.min.js",
+      "sha256": "8053ee2a6a09f9d50f7fcd6fb7f07072f52c7f3fa9aa12147cab4feaf65ee970",
+      "bytes": 29298,
+      "licence": "MPL-2.0 OR Apache-2.0",
+      "format": "UMD, sets globalThis.DOMPurify (also when imported as a module)"
+    }
+  ]
+}

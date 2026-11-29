@@ -1,0 +1,4 @@
+{
+  "title": "Diagram",
+  "description": "LIB: diagrams in the app theme. Mermaid 12.3.0 tiny build (no mindmap or architecture diagrams, no KaTeX), Cytoscape.js 3.35.0 with dagre layout, svg-pan-zoom 3.6.2. mermaid(el, source, { onNodeClick }) renders themed, clickable, keyboard-focusable diagrams with pan and zoom; graph(el, { nodes, edges, layout, onSelect }) returns a themed Cytoscape instance. Read README.md in the personal \"diagram\" canvas"
+}

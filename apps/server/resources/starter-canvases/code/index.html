@@ -1,0 +1,202 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Code</title>
+<style>
+  body { max-width: 1000px; margin: 0 auto; padding: 24px 24px 120px; }
+  .lede { color: var(--muted-foreground); margin: 0 0 20px; }
+  .label { margin: 28px 0 8px; color: var(--muted-foreground); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .file { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .file header { padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--muted); font-family: var(--font-mono); font-size: 12px; }
+  .file pre { margin: 0; border: 0; border-radius: 0; font-size: 12.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
+  .d2h-diff-table .note-row td { padding: 8px 12px 8px 8.5em; border-block: 1px solid var(--border); background: var(--card); font-family: var(--font-sans); font-size: 13px; white-space: normal; }
+  .note-row b { margin-right: 8px; color: var(--warning); font-size: 11px; }
+  #comments { margin: 0; padding: 0; list-style: none; }
+  #comments li { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  #comments code { flex: none; }
+  #comments span { flex: 1; }
+  #comments button { min-height: 24px; padding: 0 8px; font-size: 12px; }
+  .empty { color: var(--muted-foreground); }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  .primary { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
+  #composer { position: fixed; left: 50%; bottom: 16px; width: min(640px, calc(100% - 32px)); translate: -50% 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 30px rgb(0 0 0 / 0.25); }
+  #composer[hidden] { display: none; }
+  #composer p { margin: 0 0 8px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #composer textarea { display: block; width: 100%; }
+</style>
+</head>
+<body>
+<h1>Code</h1>
+<p class="lede">highlight.js, diff2html and jsdiff in the app's theme. Click any diff line to comment on it; comments live in <code>canvas.state.comments</code>, keyed by line id.</p>
+
+<div class="label">A highlighted file</div>
+<div class="file"><header>src/retry.ts</header><pre><code class="language-typescript" id="file"></code></pre></div>
+<div class="grid" id="snippets"></div>
+
+<div class="label">A unified diff, inline</div>
+<div id="inline"></div>
+
+<div class="label">The same diff, side by side</div>
+<div id="split"></div>
+
+<div class="label">Two strings compared with diffText</div>
+<div id="texts"></div>
+
+<div class="label">Comments</div>
+<ul id="comments"></ul>
+<div class="row"><button class="primary" id="send">Send review to the agent</button><span class="empty" id="sent"></span></div>
+
+<div id="composer" hidden>
+  <p id="target"></p>
+  <textarea id="text" rows="2" placeholder="Leave a comment"></textarea>
+  <div class="row"><button class="primary" id="save">Comment</button><button id="cancel">Cancel</button></div>
+</div>
+
+<script type="text/plain" id="retry">
+export interface RetryOptions {
+  retries: number;
+  baseDelayMs: number;
+}
+
+/** Runs `task` until it succeeds or the retries run out. */
+export async function retry<T>(task: () => Promise<T>, options: RetryOptions): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= options.retries; attempt++) {
+    try {
+      return await task();
+    } catch (error) {
+      lastError = error;
+      const delay = options.baseDelayMs * 2 ** attempt;
+      console.warn(`attempt ${attempt + 1} failed, waiting ${delay} ms`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
+}
+</script>
+<script type="text/plain" id="patch">
+diff --git a/src/retry.ts b/src/retry.ts
+index 3f1c2aa..9b04d17 100644
+--- a/src/retry.ts
++++ b/src/retry.ts
+@@ -1,6 +1,8 @@
+ export interface RetryOptions {
+   retries: number;
+   baseDelayMs: number;
++  maxDelayMs?: number;
++  signal?: AbortSignal;
+ }
+
+ /** Runs `task` until it succeeds or the retries run out. */
+@@ -11,9 +13,10 @@ export async function retry<T>(task: () => Promise<T>, options: RetryOptions): P
+       return await task();
+     } catch (error) {
+       lastError = error;
+-      const delay = options.baseDelayMs * 2 ** attempt;
+-      console.warn(`attempt ${attempt + 1} failed, waiting ${delay} ms`);
+-      await new Promise((resolve) => setTimeout(resolve, delay));
++      if (attempt === options.retries) break;
++      const delay = Math.min(options.baseDelayMs * 2 ** attempt, options.maxDelayMs ?? Infinity);
++      options.signal?.throwIfAborted();
++      await sleep(delay);
+     }
+   }
+   throw lastError;
+diff --git a/src/sleep.py b/src/sleep.py
+new file mode 100644
+--- /dev/null
++++ b/src/sleep.py
+@@ -0,0 +1,5 @@
++import asyncio
++
++async def sleep(ms: int) -> None:
++    """Waits without blocking the loop."""
++    await asyncio.sleep(ms / 1000)
+</script>
+
+<script type="module">
+  import { highlight, diff, diffText, lineRows } from "./parts/code.js";
+
+  const text = (id) => document.getElementById(id).textContent.trim() + "\n";
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+  // An element is highlighted in place; its language comes from the class.
+  const file = document.getElementById("file");
+  file.textContent = text("retry");
+  highlight(file);
+
+  // A string comes back as HTML.
+  const snippets = {
+    python: 'def mean(xs: list[float]) -> float:\n    """Arithmetic mean."""\n    return sum(xs) / len(xs) if xs else 0.0',
+    sql: "SELECT project, count(*) AS threads\nFROM threads\nWHERE archived_at IS NULL\nGROUP BY project ORDER BY 2 DESC;",
+    json: '{\n  "name": "engine",\n  "private": true,\n  "retries": 3,\n  "tags": ["sync", null]\n}',
+  };
+  document.getElementById("snippets").innerHTML = Object.entries(snippets)
+    .map(([language, code]) => `<div class="file"><header>${language}</header><pre><code class="hljs">${highlight(code, language)}</code></pre></div>`)
+    .join("");
+
+  const inline = document.getElementById("inline");
+  const split = document.getElementById("split");
+  const texts = document.getElementById("texts");
+  const diffs = [inline, split, texts];
+
+  // Click a line, write a comment, keep it in canvas.state under the line's id.
+  const composer = document.getElementById("composer");
+  const input = document.getElementById("text");
+  let current = null;
+  const onLineClick = (line) => {
+    current = line.id;
+    document.getElementById("target").textContent = `${line.id}  ${line.text.trim()}`;
+    input.value = canvas.state.comments?.[line.id] ?? "";
+    composer.hidden = false;
+    input.focus();
+  };
+  const close = () => {
+    composer.hidden = true;
+    current = null;
+  };
+  document.getElementById("cancel").onclick = close;
+  document.getElementById("save").onclick = () => {
+    if (current) canvas.setState({ comments: { [current]: input.value.trim() || null } });
+    close();
+  };
+
+  diff(inline, text("patch"), { onLineClick });
+  diff(split, text("patch"), { sideBySide: true, onLineClick });
+  diffText(texts, "retries = 3\nbase_delay_ms = 100\nlog = true\n", "retries = 5\nbase_delay_ms = 100\nmax_delay_ms = 2000\nlog = true\n", { fileName: "engine.toml", onLineClick });
+
+  function render(state) {
+    const comments = Object.entries(state.comments ?? {});
+    for (const el of diffs) {
+      for (const row of el.querySelectorAll("[data-marked]")) row.removeAttribute("data-marked");
+      for (const row of el.querySelectorAll(".note-row")) row.remove();
+    }
+    for (const [id, comment] of comments) {
+      for (const el of diffs) for (const row of lineRows(el, id)) row.dataset.marked = "";
+      // Under the line too where the layout has one table per file.
+      for (const el of [inline, texts]) {
+        lineRows(el, id).at(-1)?.insertAdjacentHTML("afterend", `<tr class="note-row"><td colspan="2"><b>COMMENT</b>${escapeHtml(comment)}</td></tr>`);
+      }
+    }
+    document.getElementById("comments").innerHTML = comments.length
+      ? comments.map(([id, comment]) => `<li><code>${escapeHtml(id)}</code><span>${escapeHtml(comment)}</span><button data-remove="${escapeHtml(id)}">Remove</button></li>`).join("")
+      : `<li class="empty">No comments yet. Click a line in any diff above.</li>`;
+  }
+  document.getElementById("comments").onclick = (event) => {
+    const id = event.target.dataset?.remove;
+    if (id) canvas.setState({ comments: { [id]: null } });
+  };
+  document.getElementById("send").onclick = () => {
+    const comments = canvas.state.comments ?? {};
+    canvas.send("review", { comments });
+    document.getElementById("sent").textContent = `Sent ${Object.keys(comments).length} comment(s).`;
+  };
+
+  await canvas.ready;
+  canvas.onState(render);
+  window.__sampleReady = true;
+</script>
+</body>
+</html>
