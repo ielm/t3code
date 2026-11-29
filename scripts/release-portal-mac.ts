@@ -665,9 +665,9 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
   const releaseNotes = [
     `## Download Portal ${validatedVersion}`,
     "",
-    "- **Mac (Apple Silicon — M1 / M2 / M3 / M4):** download `Portal-${validatedVersion}-arm64.dmg`, double-click it, and drag **Portal** into **Applications**.",
-    "- **Mac (Intel):** download `Portal-${validatedVersion}-x64.dmg`, double-click it, and drag **Portal** into **Applications**.",
-    "- **Windows (x64):** download `Portal-${validatedVersion}-x64.exe` and double-click it. If Windows SmartScreen appears, click **More info → Run anyway**.",
+    `- **Mac (Apple Silicon — M1 / M2 / M3 / M4):** download \`Portal-${validatedVersion}-arm64.dmg\`, double-click it, and drag **Portal** into **Applications**.`,
+    `- **Mac (Intel):** download \`Portal-${validatedVersion}-x64.dmg\`, double-click it, and drag **Portal** into **Applications**.`,
+    `- **Windows (x64):** download \`Portal-${validatedVersion}-x64.exe\` and double-click it. If Windows SmartScreen appears, click **More info → Run anyway**.`,
     "",
     "Mac builds are signed and notarized by Apple. Once installed, Portal checks this repository for updates automatically.",
   ].join("\n");
@@ -679,8 +679,7 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     ...assetPaths,
     "--repo",
     signing.updateRepository,
-    "--target",
-    headSha,
+    "--verify-tag",
     "--latest",
     "--title",
     `${EXPECTED_PRODUCT_NAME} ${validatedVersion}`,
@@ -690,9 +689,28 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
 
   if (input.dryRun) {
     yield* Effect.log(`[portal-mac] --dry-run enabled; skipping GitHub release publish.`);
-    yield* Effect.log(`[portal-mac] Would run: gh ${ghArgs.join(" ")}`);
+    yield* Effect.log(
+      `[portal-mac] Would push tag ${tagName} (${headSha}) and run: gh ${ghArgs.join(" ")}`,
+    );
     return;
   }
+
+  // Push the tag over git (SSH) first so gh release create does not need the OAuth workflow scope.
+  yield* Effect.log(`[portal-mac] Tagging and pushing ${tagName} (${headSha}) to origin...`);
+  yield* runCheckedCommand(
+    ChildProcess.make("git", ["tag", "-f", tagName, headSha], { cwd: repoRoot }),
+    {
+      label: `git tag ${tagName}`,
+      verbose: input.verbose,
+    },
+  );
+  yield* runCheckedCommand(
+    ChildProcess.make("git", ["push", "origin", `refs/tags/${tagName}`], { cwd: repoRoot }),
+    {
+      label: `git push origin refs/tags/${tagName}`,
+      verbose: true,
+    },
+  );
 
   yield* Effect.log(`[portal-mac] Publishing ${tagName} to ${signing.updateRepository}...`);
   const published = yield* runCheckedCommand(
