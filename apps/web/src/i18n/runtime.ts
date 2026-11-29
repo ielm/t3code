@@ -1,4 +1,5 @@
 import { getTranslationsSnapshot } from "gt-react";
+import portalEnCatalog from "virtual:portal-en-catalog";
 
 import {
   getClientSettings,
@@ -7,7 +8,7 @@ import {
 } from "../hooks/useSettings";
 import { initializeI18n } from "./initializeI18n";
 import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
-import { setActiveLocale } from "./messages";
+import { enablePortalRebrand, setActiveLocale } from "./messages";
 
 type LocaleTranslations = Awaited<ReturnType<typeof getTranslationsSnapshot>>;
 
@@ -17,7 +18,9 @@ export interface I18nSnapshot {
   readonly translations: LocaleTranslations;
 }
 
-const loadedTranslations: LocaleTranslations = { [DEFAULT_LOCALE]: {} };
+const loadedTranslations: LocaleTranslations = {
+  [DEFAULT_LOCALE]: portalEnCatalog as LocaleTranslations[string],
+};
 const pendingLoads = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 let snapshot: I18nSnapshot = {
@@ -76,6 +79,7 @@ export function persistGTLocale(locale: string): void {
 }
 
 export function startI18n(): void {
+  enablePortalRebrand();
   initializeI18n(persistGTLocale);
   subscribeClientSettings(applyLanguageSetting);
   applyLanguageSetting();

@@ -6,11 +6,10 @@
     {
       "layers": [
         {
-          "glass": true,
-          "image-name": "text.svg",
-          "name": "Text",
+          "image-name": "portal.svg",
+          "name": "Portal",
           "position": {
-            "scale": 8.5,
+            "scale": 0.83,
             "translation-in-points": [0, 0]
           }
         },

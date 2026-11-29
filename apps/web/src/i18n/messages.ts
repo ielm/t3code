@@ -1,10 +1,17 @@
 import { decodeOptions, getReactI18nCache, gtFallback, type useMessages } from "gt-react";
 
 import { DEFAULT_LOCALE } from "./locales";
+import { rebrandProductCopy } from "./portalBrand";
 
 export type MessageResolver = ReturnType<typeof useMessages>;
 
 let activeLocale = DEFAULT_LOCALE;
+let portalRebrandEnabled = false;
+
+/** Called once app i18n starts so UI copy resolves "T3 Code" as "Portal" in English too. */
+export function enablePortalRebrand(): void {
+  portalRebrandEnabled = true;
+}
 
 /** The runtime calls this once the locale's catalog is in GT's cache. */
 export function setActiveLocale(locale: string): void {
@@ -20,15 +27,19 @@ function resolve(message: string, variables: Parameters<MessageResolver>[1] = {}
   const decoded = decodeOptions(message);
   const options = typeof decoded?.$_source === "string" ? decoded : variables;
   const source = typeof decoded?.$_source === "string" ? decoded.$_source : message;
-  // English never touches GT, so this also runs in unit tests where GT was never initialized.
+  // English never touches GT in unit tests where GT was never initialized.
   const target =
     activeLocale === DEFAULT_LOCALE
       ? undefined
       : getReactI18nCache().lookupTranslation(activeLocale, source, { ...options, $format: "ICU" });
   // Untranslated text is English, so it takes English plural rules.
-  return typeof target === "string"
-    ? gtFallback(target, { ...options, $locale: activeLocale, $_fallback: source })
-    : gtFallback(source, { ...options, $locale: DEFAULT_LOCALE });
+  const resolved =
+    typeof target === "string"
+      ? gtFallback(target, { ...options, $locale: activeLocale, $_fallback: source })
+      : gtFallback(source, { ...options, $locale: DEFAULT_LOCALE });
+  return portalRebrandEnabled || activeLocale !== DEFAULT_LOCALE
+    ? rebrandProductCopy(resolved)
+    : resolved;
 }
 
 /**

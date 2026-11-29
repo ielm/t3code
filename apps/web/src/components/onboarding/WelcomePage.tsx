@@ -363,9 +363,13 @@ export function WelcomePage({
   );
 }
 
+// Fork: analytics are off by default, so skip the unmanaged collection notice while keeping the catalog key intact.
+const SHOW_UNMANAGED_TELEMETRY_NOTICE = false;
+
 function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const messages = useMessages();
   const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
+  if (telemetryOff === undefined && !SHOW_UNMANAGED_TELEMETRY_NOTICE) return null;
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (

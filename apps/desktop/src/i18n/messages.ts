@@ -30,6 +30,13 @@ let activeLocale = DEFAULT_LOCALE;
 let activeCatalog: Catalog = {};
 let requestedLocale = DEFAULT_LOCALE;
 
+const PRODUCT_NAME_PATTERN = /\bT3[ -]Code\b(?! for GitHub)/g;
+
+const rebrandProductCopy = (text: string): string =>
+  text.includes("T3 Code") || text.includes("T3-Code")
+    ? text.replace(PRODUCT_NAME_PATTERN, "Portal")
+    : text;
+
 /**
  * Resolves a `msg()` string in the active UI language at call time. Variables are strings so
  * ICU never reformats a number (a PID of 12345 would print "12,345").
@@ -43,9 +50,11 @@ export function m(message: string, variables: Readonly<Record<string, string>> =
       ? undefined
       : activeCatalog[hashMessage(source, { ...options, $format: "ICU" })];
   // Untranslated text is English, so it takes English plural rules.
-  return target === undefined
-    ? gtFallback(source, { ...options, $locale: DEFAULT_LOCALE })
-    : gtFallback(target, { ...options, $locale: activeLocale, $_fallback: source });
+  const resolved =
+    target === undefined
+      ? gtFallback(source, { ...options, $locale: DEFAULT_LOCALE })
+      : gtFallback(target, { ...options, $locale: activeLocale, $_fallback: source });
+  return rebrandProductCopy(resolved);
 }
 
 /** Runs `listener` after each switch to a different UI language. */

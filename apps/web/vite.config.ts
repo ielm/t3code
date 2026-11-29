@@ -10,6 +10,7 @@ import { defineConfig, type Connect, type Plugin } from "vite-plus";
 import * as Hash from "effect/Hash";
 import pkg from "./package.json" with { type: "json" };
 import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
+import enCatalog from "./src/i18n/translations/en.json" with { type: "json" };
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
@@ -267,8 +268,59 @@ function bootstrapTitlePlugin(): Plugin {
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
+      const title = formatAppDisplayName({ baseName: "Portal", stageLabel });
       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+    },
+  };
+}
+
+const PORTAL_EN_CATALOG_VIRTUAL_ID = "virtual:portal-en-catalog";
+const PORTAL_EN_CATALOG_RESOLVED_ID = `\0${PORTAL_EN_CATALOG_VIRTUAL_ID}`;
+const PORTAL_BRAND_PATTERN = /\bT3[ -]Code\b(?! for GitHub)/g;
+
+function containsT3CodeBrand(value: unknown): boolean {
+  if (typeof value === "string") return value.includes("T3 Code") || value.includes("T3-Code");
+  if (Array.isArray(value)) return value.some(containsT3CodeBrand);
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return record.t !== "code" && containsT3CodeBrand(record.c);
+  }
+  return false;
+}
+
+function rebrandVirtualValue(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(PORTAL_BRAND_PATTERN, "Portal");
+  if (Array.isArray(value)) return value.map(rebrandVirtualValue);
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (record.t === "code") return record;
+    return Object.fromEntries(
+      Object.entries(record).map(([key, entry]) => [
+        key,
+        key === "c" ? rebrandVirtualValue(entry) : entry,
+      ]),
+    );
+  }
+  return value;
+}
+
+// Exposes only the ~147 English catalog entries mentioning "T3 Code", rebranded to "Portal",
+// so upstream UI copy and translation catalogs stay untouched for clean rebases.
+function portalEnCatalogPlugin(): Plugin {
+  const overrides: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(enCatalog as Record<string, unknown>)) {
+    if (containsT3CodeBrand(value)) {
+      overrides[key] = rebrandVirtualValue(value);
+    }
+  }
+  const source = `export default ${JSON.stringify(overrides)};`;
+  return {
+    name: "portal:en-catalog",
+    resolveId(id) {
+      return id === PORTAL_EN_CATALOG_VIRTUAL_ID ? PORTAL_EN_CATALOG_RESOLVED_ID : undefined;
+    },
+    load(id) {
+      return id === PORTAL_EN_CATALOG_RESOLVED_ID ? source : undefined;
     },
   };
 }
@@ -300,6 +352,7 @@ export default defineConfig(({ command }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
+      portalEnCatalogPlugin(),
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),

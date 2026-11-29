@@ -364,7 +364,8 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge ? (
+      {/* Fork: Portal ships only on the Stable GitHub feed; hide the track switcher unless already on nightly. */}
+      {hasDesktopBridge && selectedUpdateChannel === "nightly" ? (
         <SettingsRow
           {...setting("update-track")}
           description={
@@ -409,11 +410,11 @@ function AboutVersionSection() {
           }
           managed={updatesDenial}
           control={
-            <Select
+            <Select<DesktopUpdateChannel>
               value={selectedUpdateChannel}
               onValueChange={(value) => {
-                if (value !== selectedUpdateChannel) {
-                  setSwitchChannel(value as DesktopUpdateChannel);
+                if (value && value !== selectedUpdateChannel) {
+                  setSwitchChannel(value);
                 }
               }}
             >
