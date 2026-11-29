@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { converter } from "culori/fn";
-import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+import { BUILT_IN_THEMES, PORTAL_THEME_IDS } from "@t3tools/shared/themePalettes";
 
 import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChipAccents";
+import { loadPortalTheme } from "./lib/portalThemeLoader";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {
@@ -36,6 +37,10 @@ import {
   toCanonicalThemeColor,
   THEME_FILE_VERSION,
 } from "./themePalette";
+
+const PORTAL_THEMES = await Promise.all(
+  PORTAL_THEME_IDS.map((id) => loadPortalTheme(id).then((module) => module.theme)),
+);
 
 function asHex(value: string): string {
   const hex = themeColorToHex(value);
@@ -624,7 +629,7 @@ describe("context chip colors", () => {
   const palettes = [
     getStandardThemeColors("light"),
     getStandardThemeColors("dark"),
-    ...BUILT_IN_THEMES.flatMap((theme) =>
+    ...[...BUILT_IN_THEMES, ...PORTAL_THEMES].flatMap((theme) =>
       getThemeModes(theme).map((mode) => getThemeColorsForMode(theme, mode)!),
     ),
   ];

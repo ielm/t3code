@@ -1,6 +1,19 @@
+import { PORTAL_THEME_IDS } from "./portalThemeIds.generated.ts";
+
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
+
+/**
+ * Built-in design-system themes shipped on web and desktop (each theme's colors load on demand);
+ * mobile keeps to the core built-ins. Their ids are reserved like core built-ins.
+ */
+export { PORTAL_THEME_IDS };
+export type PortalThemeId = (typeof PORTAL_THEME_IDS)[number];
+const PORTAL_THEME_ID_SET: ReadonlySet<string> = new Set(PORTAL_THEME_IDS);
+export function isPortalThemeId(themeId: string): themeId is PortalThemeId {
+  return PORTAL_THEME_ID_SET.has(themeId);
+}
 
 export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
 
@@ -10,6 +23,7 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "light",
   "dark",
   ...BUILT_IN_THEME_IDS,
+  ...PORTAL_THEME_IDS,
   "t3-chat-dark",
   "t3-grove",
   "t3-ocean",
@@ -106,6 +120,53 @@ export type ThemeDefinition = Readonly<{
   /** Custom styles for web and desktop. */
   css?: string;
 }>;
+
+/** The roles the picker's swatches and the boot splash paint: enough to show a theme before its colors load. */
+const THEME_SWATCH_ROLES = [
+  "canvas",
+  "chrome",
+  "text",
+  "sidebar",
+  "surface",
+  "accentSurface",
+  "accent",
+  "messageSurface",
+  "messageAction",
+] as const satisfies ReadonlyArray<ThemeColorRole>;
+type ThemeSwatchRole = (typeof THEME_SWATCH_ROLES)[number];
+export type ThemeSwatch = Readonly<Record<ThemeSwatchRole, string>>;
+
+/** What the picker and the preference logic know about a theme without its full colors. */
+export type ThemeSummary = Readonly<{
+  id: string;
+  label: string;
+  appearance: ThemeAppearance;
+  modes: ReadonlyArray<ThemeAppearance>;
+  collection?: ThemeDefinition["collection"];
+  swatches: Readonly<Partial<Record<ThemeAppearance, ThemeSwatch>>>;
+}>;
+
+export function themeSwatchOf(colors: ThemeColors): ThemeSwatch {
+  const swatch: Partial<Record<ThemeSwatchRole, string>> = {};
+  for (const role of THEME_SWATCH_ROLES) swatch[role] = colors[role];
+  return swatch as ThemeSwatch;
+}
+
+export function summarizeTheme(theme: ThemeDefinition): ThemeSummary {
+  const swatches: Partial<Record<ThemeAppearance, ThemeSwatch>> = {};
+  for (const mode of ["light", "dark"] as const) {
+    const colors = mode === theme.appearance ? theme.colors : theme.variants?.[mode];
+    if (colors) swatches[mode] = themeSwatchOf(colors);
+  }
+  return {
+    id: theme.id,
+    label: theme.label,
+    appearance: theme.appearance,
+    modes: (["light", "dark"] as const).filter((mode) => swatches[mode] !== undefined),
+    ...(theme.collection ? { collection: theme.collection } : {}),
+    swatches,
+  };
+}
 
 export const T3_CODE_LIGHT_THEME_COLORS: ThemeColors = {
   searchMatchBackground: "#ffde8b",

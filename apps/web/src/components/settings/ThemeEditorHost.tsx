@@ -5,6 +5,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { m } from "../../i18n/messages";
 import {
   getThemeDefinition,
+  getThemeSummary,
   subscribeToCustomThemes,
   type ThemeAppearance,
   type ThemeDefinition,
@@ -51,7 +52,7 @@ export function ThemeEditorHost() {
     if (!created) {
       // Reapply the palette without setTheme, which would clear a mix containing the edited theme.
       const wasActive =
-        getThemeDefinition(theme)?.id === savedTheme.id ||
+        getThemeSummary(theme)?.id === savedTheme.id ||
         themeHalves?.light === savedTheme.id ||
         themeHalves?.dark === savedTheme.id;
       if (wasActive) refreshTheme();
@@ -72,6 +73,12 @@ export function ThemeEditorHost() {
   };
 
   if (!session) return null;
+  // The panel seeds itself on mount, so a Portal theme seed's chunk must have landed first.
+  const seedLoading =
+    session.seedThemeId !== null &&
+    seedTheme === null &&
+    getThemeSummary(session.seedThemeId) !== null;
+  if (seedLoading) return null;
 
   return (
     <Suspense fallback={null}>

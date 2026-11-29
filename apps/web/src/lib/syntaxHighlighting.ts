@@ -7,7 +7,7 @@ import {
   type SupportedLanguages,
 } from "@pierre/diffs";
 
-import { DIFF_THEME_NAMES } from "./diffRendering";
+import { DIFF_THEME_NAMES, resolveDiffThemeName } from "./diffRendering";
 
 // Highlights has no lexer for these dialects, so they use their base language's.
 setCustomExtension("luau", "lua");
@@ -21,24 +21,33 @@ setCustomExtension("xslt", "xml");
  */
 export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "highlights";
 
+const MODES = ["light", "dark"] as const;
 const highlighterPromiseCache = new Map<string, Promise<DiffsHighlighter>>();
 
 export function getSyntaxHighlighterPromise(language: string): Promise<DiffsHighlighter> {
-  const cached = highlighterPromiseCache.get(language);
+  // Both stock palettes, so switching appearance never needs a new highlighter, and the painted
+  // theme's pair; a new pair attaches to the same shared instance under its own key.
+  const themes = [
+    ...new Set([
+      ...Object.values(DIFF_THEME_NAMES),
+      ...MODES.map((mode) => resolveDiffThemeName(mode)),
+    ]),
+  ];
+  const cacheKey = `${language}\u0000${themes.join("\u0000")}`;
+  const cached = highlighterPromiseCache.get(cacheKey);
   if (cached) return cached;
 
   const promise = getSharedHighlighter({
-    // Both palettes, so switching appearance never needs a new highlighter.
-    themes: Object.values(DIFF_THEME_NAMES),
+    themes,
     langs: [language as SupportedLanguages],
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
   }).catch((error) => {
     if (language === "text") {
-      highlighterPromiseCache.delete(language);
+      highlighterPromiseCache.delete(cacheKey);
       throw error;
     }
     return getSyntaxHighlighterPromise("text");
   });
-  highlighterPromiseCache.set(language, promise);
+  highlighterPromiseCache.set(cacheKey, promise);
   return promise;
 }

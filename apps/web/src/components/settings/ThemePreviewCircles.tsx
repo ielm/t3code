@@ -7,12 +7,7 @@ import {
 } from "@t3tools/shared/themePreview";
 import { APP_BASE_NAME } from "../../branding";
 import { cn } from "../../lib/utils";
-import {
-  getThemeColorsForMode,
-  getThemeModes,
-  type ThemeAppearance,
-  type ThemeDefinition,
-} from "../../themePalette";
+import type { ThemeAppearance, ThemeSummary } from "../../themePalette";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const THEME_PREVIEW_ROLES = [
@@ -75,24 +70,13 @@ export function previewColorsOf(
   return card.previews.find((preview) => preview.mode === mode)?.colors ?? null;
 }
 
-export function getThemeCardDefinition(theme: ThemeDefinition): ThemeCardDefinition {
+export function getThemeCardDefinition(theme: ThemeSummary): ThemeCardDefinition {
   return {
     id: theme.id,
     label: theme.label,
-    previews: getThemeModes(theme).map((mode) => {
-      const colors = getThemeColorsForMode(theme, mode) ?? theme.colors;
-      return {
-        mode,
-        colors: {
-          sidebar: colors.sidebar,
-          canvas: colors.canvas,
-          surface: colors.surface,
-          accentSurface: colors.accentSurface,
-          accent: colors.accent,
-          messageSurface: colors.messageSurface,
-          messageAction: colors.messageAction,
-        },
-      };
+    previews: theme.modes.flatMap((mode) => {
+      const colors = theme.swatches[mode];
+      return colors ? [{ mode, colors }] : [];
     }),
   };
 }

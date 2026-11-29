@@ -82,6 +82,31 @@ describe("t3 theme", () => {
     }),
   );
 
+  it.effect("sets a built-in Portal theme by id and refuses a file published under one", () =>
+    Effect.gen(function* () {
+      const baseDir = makeBaseDir();
+
+      yield* runCli(["theme", "set", "tokyo-night", "--base-dir", baseDir]);
+      assert.equal(readSettings(baseDir).defaultTheme, "tokyo-night");
+
+      const themeFile = NodePath.join(baseDir, "nightfall.json");
+      NodeFS.writeFileSync(themeFile, NIGHTFALL_THEME_JSON);
+      const failure = yield* runCli([
+        "theme",
+        "set",
+        themeFile,
+        "--id",
+        "tokyo-night",
+        "--base-dir",
+        baseDir,
+      ]).pipe(Effect.flip);
+
+      assert.include(String(failure), "built-in theme's id");
+      assert.equal(NodeFS.existsSync(NodePath.join(baseDir, "userdata", "themes")), false);
+      assert.equal(readSettings(baseDir).defaultTheme, "tokyo-night");
+    }),
+  );
+
   it.effect("clears the default back to leaving fresh clients alone", () =>
     Effect.gen(function* () {
       const baseDir = makeBaseDir();

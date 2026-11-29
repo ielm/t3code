@@ -61,6 +61,8 @@ import {
   GhosttyTerminalSurface,
   type GhosttyTerminalSurfaceOptions,
 } from "~/terminal/ghostty/surface";
+import { getAppliedThemeId } from "~/lib/appliedTheme";
+import { getLoadedPortalTheme } from "~/lib/portalThemeLoader";
 import { type GhosttyColor, type GhosttyTheme } from "~/terminal/ghostty/core";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { isTerminalUrl, resolveTerminalLinkTarget } from "../terminal-links";
@@ -298,6 +300,15 @@ const TERMINAL_PALETTES = {
   ].map(hexToGhosttyColor),
 };
 
+/** A built-in Portal theme's own ANSI colors once painted; every other theme keeps the stock palette. */
+function terminalPalette(isDark: boolean): readonly GhosttyColor[] {
+  const applied = getAppliedThemeId();
+  const portalTheme = applied === null ? null : getLoadedPortalTheme(applied);
+  return portalTheme
+    ? portalTheme.terminal[isDark ? "dark" : "light"].map(hexToGhosttyColor)
+    : TERMINAL_PALETTES[isDark ? "dark" : "light"];
+}
+
 // Read visibility when WASM finishes loading, not when setup starts.
 function withLiveVisibility(
   visibleRef: { readonly current: boolean },
@@ -401,7 +412,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette: TERMINAL_PALETTES[isDark ? "dark" : "light"],
+    palette: terminalPalette(isDark),
     selectionBackground: terminalSelection,
   };
 }

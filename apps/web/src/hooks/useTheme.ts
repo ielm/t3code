@@ -6,6 +6,8 @@ import { useSyncExternalStore } from "react";
 import {
   applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
+  isThemePaintable,
+  loadThemeDefinition,
   invalidateCustomThemes,
   canonicalThemePreference,
   isKnownThemePreference,
@@ -129,6 +131,9 @@ let snapshotStale = true;
 let lastDesktopTheme: "light" | "dark" | "system" | null = null;
 let lastAppliedTheme: Omit<ThemeSnapshot, "resolvedTheme"> | null = null;
 let themeStorageReadFailure: ThemeStorageError | null = null;
+// A paint waiting on a theme's colors; a newer paint supersedes it, so a slow chunk never lands over a later choice.
+let paintSerial = 0;
+let pendingPaint: Promise<void> | null = null;
 
 function emitChange() {
   snapshotStale = true;
@@ -303,10 +308,17 @@ export function syncBrowserChromeTheme() {
   }
 }
 
-function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview = true } = {}) {
-  if (typeof document === "undefined" || typeof window === "undefined") return;
+/**
+ * Paints the theme and says whether it did. A theme whose colors are still loading leaves the
+ * current paint alone, so nothing on screen changes until its chunk lands and the switch happens whole.
+ */
+function applyTheme(
+  theme: Theme,
+  { suppressTransitions = false, preservePreview = true } = {},
+): boolean {
+  if (typeof document === "undefined" || typeof window === "undefined") return true;
   if (preservePreview && document.documentElement.dataset?.themeId === THEME_PREVIEW_ID) {
-    return;
+    return true;
   }
   const appearanceMode = readAppearanceModePreference(theme);
   const followSystem = appearanceMode === "system";
@@ -320,12 +332,9 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
     themeHalvesSignature(lastAppliedTheme.themeHalves) === themeHalvesSignature(themeHalves)
   ) {
     syncDesktopTheme(theme, followSystem, appearanceMode);
-    return;
+    return true;
   }
 
-  if (suppressTransitions) {
-    document.documentElement.classList.add("no-transitions");
-  }
   const resolvedAppearance = resolveThemeAppearance(
     theme,
     systemDark,
@@ -333,7 +342,27 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
     appearanceMode,
     themeHalves,
   );
-  applyThemePalette(resolveThemeHalf(theme, themeHalves, resolvedAppearance), resolvedAppearance);
+  const painted = resolveThemeHalf(theme, themeHalves, resolvedAppearance);
+  const serial = ++paintSerial;
+  if (!isThemePaintable(painted)) {
+    pendingPaint = loadThemeDefinition(painted).then(
+      () => {
+        if (serial !== paintSerial) return;
+        pendingPaint = null;
+        if (applyTheme(getStored(), { suppressTransitions, preservePreview })) emitChange();
+      },
+      (cause: unknown) => {
+        if (serial === paintSerial) pendingPaint = null;
+        console.error(`Failed to load the ${painted} theme.`, safeErrorLogAttributes(cause));
+      },
+    );
+    return false;
+  }
+  pendingPaint = null;
+  if (suppressTransitions) {
+    document.documentElement.classList.add("no-transitions");
+  }
+  applyThemePalette(painted, resolvedAppearance);
   document.documentElement.classList.toggle("dark", resolvedAppearance === "dark");
   lastAppliedTheme = { theme, systemDark, followSystem, appearanceMode, themeHalves };
   syncBrowserChromeTheme();
@@ -345,6 +374,12 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
       document.documentElement.classList.remove("no-transitions");
     });
   }
+  return true;
+}
+
+/** Settles once the stored theme is on screen; the first render waits on it so no stand-in paints. */
+export function whenThemeApplied(): Promise<void> {
+  return pendingPaint ?? Promise.resolve();
 }
 
 async function syncDesktopThemePreference(
@@ -435,29 +470,25 @@ function getServerSnapshot() {
 
 function handleSystemAppearanceChange() {
   const storedTheme = getStored();
-  if (readAppearanceModePreference(storedTheme) === "system") {
+  const painted =
+    readAppearanceModePreference(storedTheme) !== "system" ||
     applyTheme(storedTheme, { suppressTransitions: true });
-  }
-  emitChange();
+  if (painted) emitChange();
 }
 
 function handleStorageChange(e: StorageEvent) {
   if (e.key === STORAGE_KEY) {
     themeStorageReadFailure = null;
-    applyTheme(getStored(), { suppressTransitions: true });
-    emitChange();
+    if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   } else if (e.key === THEME_FOLLOW_SYSTEM_STORAGE_KEY) {
-    applyTheme(getStored(), { suppressTransitions: true });
-    emitChange();
+    if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   } else if (e.key === THEME_APPEARANCE_MODE_STORAGE_KEY || e.key === THEME_HALVES_STORAGE_KEY) {
-    applyTheme(getStored(), { suppressTransitions: true });
-    emitChange();
+    if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   } else if (e.key === CUSTOM_THEMES_STORAGE_KEY || e.key === null) {
     if (e.key === null) themeStorageReadFailure = null;
     invalidateCustomThemes();
     lastAppliedTheme = null;
-    applyTheme(getStored(), { suppressTransitions: true });
-    emitChange();
+    if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   }
 }
 
@@ -550,8 +581,7 @@ export function setTheme(next: Theme): boolean {
     });
     return false;
   }
-  applyTheme(next, { suppressTransitions: true });
-  emitChange();
+  if (applyTheme(next, { suppressTransitions: true })) emitChange();
   return true;
 }
 
@@ -575,8 +605,7 @@ export function setAppearanceMode(nextAppearanceMode: ThemePreferenceMode): bool
     return false;
   }
   themeStorageReadFailure = null;
-  applyTheme(getStored(), { suppressTransitions: true });
-  emitChange();
+  if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   return true;
 }
 
@@ -605,8 +634,7 @@ function setThemeHalf(appearance: ThemeAppearance, themeId: string | null): bool
     });
     return false;
   }
-  applyTheme(getStored(), { suppressTransitions: true });
-  emitChange();
+  if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   return true;
 }
 
@@ -627,16 +655,14 @@ function clearThemeHalves(): boolean {
     });
     return false;
   }
-  applyTheme(getStored(), { suppressTransitions: true });
-  emitChange();
+  if (applyTheme(getStored(), { suppressTransitions: true })) emitChange();
   return true;
 }
 
 export function refreshTheme({ preservePreview = false } = {}): void {
   if (typeof window === "undefined") return;
   lastAppliedTheme = null;
-  applyTheme(getStored(), { suppressTransitions: true, preservePreview });
-  emitChange();
+  if (applyTheme(getStored(), { suppressTransitions: true, preservePreview })) emitChange();
 }
 
 export function useTheme() {

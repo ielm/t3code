@@ -1,9 +1,12 @@
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import { parseDiffFromFile } from "@pierre/diffs";
 import type { FileDiffMetadata } from "@pierre/diffs/types";
+import { isPortalThemeId } from "@t3tools/shared/themePalettes";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import { getAppliedThemeId } from "./appliedTheme";
+import { portalSyntaxThemeName, type PortalSyntaxThemeName } from "./portalSyntaxTheme";
 import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
 
 // Light mode uses a darker pierre-light so syntax stays readable on every code surface.
@@ -12,10 +15,16 @@ export const DIFF_THEME_NAMES = {
   dark: "pierre-dark",
 } as const;
 
-export type DiffThemeName = (typeof DIFF_THEME_NAMES)[keyof typeof DIFF_THEME_NAMES];
+export type DiffThemeName =
+  | (typeof DIFF_THEME_NAMES)[keyof typeof DIFF_THEME_NAMES]
+  | PortalSyntaxThemeName;
 
+/** A built-in Portal theme highlights code in its own colors; every other theme keeps the stock pair. */
 export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
-  return DIFF_THEME_NAMES[theme];
+  const applied = getAppliedThemeId();
+  return applied !== null && isPortalThemeId(applied)
+    ? portalSyntaxThemeName(applied, theme)
+    : DIFF_THEME_NAMES[theme];
 }
 
 const FNV_OFFSET_BASIS_32 = 0x811c9dc5;

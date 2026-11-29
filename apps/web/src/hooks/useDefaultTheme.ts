@@ -1,7 +1,7 @@
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { themeServerSettingsAtom } from "../state/server";
-import { getThemeDefinition, singleAppearanceOf, subscribeToCustomThemes } from "../themePalette";
+import { getThemeSummary, singleAppearanceOf, subscribeToCustomThemes } from "../themePalette";
 import { getThemeSnapshot, setAppearanceMode, setTheme } from "./useTheme";
 
 const APPLIED_DEFAULT_THEME_STORAGE_PREFIX = "t3code:default-theme-applied:v2:";
@@ -62,17 +62,17 @@ function adoptDefaultTheme(): void {
   if (environmentId === null) return;
   const settings = appAtomRegistry.get(themeServerSettingsAtom);
   const { defaultTheme, defaultThemeSetAt } = settings;
-  const definition = getThemeDefinition(defaultTheme);
+  const summary = getThemeSummary(defaultTheme);
   const storageKey = `${APPLIED_DEFAULT_THEME_STORAGE_PREFIX}${environmentId}`;
   const generation = defaultThemeToApply({
     environmentId,
     defaultTheme,
     defaultThemeSetAt,
     appliedGeneration: readAppliedGeneration(storageKey),
-    resolves: definition !== null || defaultTheme === "",
+    resolves: summary !== null || defaultTheme === "",
   });
   if (generation === null) return;
-  if (definition === null) {
+  if (summary === null) {
     // The stock theme keeps the client's own light, dark, or system mode.
     if (setTheme(getThemeSnapshot().appearanceMode)) writeAppliedGeneration(storageKey, generation);
     return;
@@ -80,7 +80,7 @@ function adoptDefaultTheme(): void {
 
   // A single-appearance theme needs both preference and appearance writes to take effect.
   if (!setTheme(defaultTheme)) return;
-  const half = singleAppearanceOf(definition);
+  const half = singleAppearanceOf(summary);
   // Only record adoption after both writes succeed, so an appearance failure remains retryable.
   if (half !== null && themeSetsOwnMode(settings) && !setAppearanceMode(half)) return;
   writeAppliedGeneration(storageKey, generation);

@@ -6,7 +6,7 @@ import { m } from "../i18n/messages";
 import { useCustomThemes } from "../hooks/useCustomThemes";
 import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
 import { useTheme } from "../hooks/useTheme";
-import { getThemeDefinition } from "../themePalette";
+import { getThemeSummary, PORTAL_THEME_PRESETS, summarizeTheme } from "../themePalette";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -45,10 +45,13 @@ function useThemeCards() {
   const seen = new Set<string>();
   return [
     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
-    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
-      .filter((definition) => {
-        if (seen.has(definition.id)) return false;
-        seen.add(definition.id);
+    ...[
+      ...PORTAL_THEME_PRESETS,
+      ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes].map(summarizeTheme),
+    ]
+      .filter((summary) => {
+        if (seen.has(summary.id)) return false;
+        seen.add(summary.id);
         return true;
       })
       .map(getThemeCardDefinition),
@@ -95,7 +98,7 @@ export function useCommandPaletteThemeItems() {
           icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
           titleTrailingContent: (
             <span className="flex shrink-0 items-center gap-2">
-              {(themeHalves?.[resolvedTheme] ?? getThemeDefinition(theme)?.id ?? null) === id ? (
+              {(themeHalves?.[resolvedTheme] ?? getThemeSummary(theme)?.id ?? null) === id ? (
                 <span className="text-xs text-muted-foreground/70">
                   <T context="the theme or mode in use now">Current</T>
                 </span>

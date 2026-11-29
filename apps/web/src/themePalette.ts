@@ -18,12 +18,22 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
+  isPortalThemeId,
+  summarizeTheme,
   type ThemeAppearance,
   type ThemeColorRole,
   type ThemeColors,
   type ThemeDefinition,
+  type ThemeSummary,
   type ThemeVariants,
 } from "@t3tools/shared/themePalettes";
+import { setAppliedThemeId } from "./lib/appliedTheme";
+import {
+  getLoadedPortalTheme,
+  getPortalThemeSummary,
+  loadPortalTheme,
+  subscribeToPortalThemes,
+} from "./lib/portalThemeLoader";
 import {
   CONTEXT_CHIP_ACCENTS,
   contextChipColorVariable,
@@ -31,13 +41,29 @@ import {
 } from "./lib/contextChipAccents";
 
 import { m } from "./i18n/messages";
+import { PORTAL_THEME_INDEX } from "./portalThemes.generated";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
-export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
+export {
+  EMBER_THEME,
+  GROVE_THEME,
+  IRIS_THEME,
+  OCEAN_THEME,
+  T3_CHAT_THEME,
+  THEME_COLOR_ROLES,
+  summarizeTheme,
+};
+export type {
+  ThemeAppearance,
+  ThemeColorRole,
+  ThemeColors,
+  ThemeDefinition,
+  ThemeSummary,
+  ThemeVariants,
+};
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
 const GROVE_THEME_ID = "grove" as const;
@@ -52,6 +78,9 @@ export const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
 export const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
 
 const LEGACY_T3_CHAT_DARK_THEME_ID = "t3-chat-dark";
+
+/** Built-in Portal themes alongside T3's five; their ids are reserved and their colors load on demand. */
+export const PORTAL_THEME_PRESETS: ReadonlyArray<ThemeSummary> = PORTAL_THEME_INDEX;
 
 export const ThemePreference = Schema.String;
 export type ThemePreference = typeof ThemePreference.Type;
@@ -381,15 +410,18 @@ export function getStoredCustomThemeCollection(
   );
 }
 
+/** Also fires when a built-in Portal theme's colors arrive, so a lookup that found no definition can rerun. */
 export function subscribeToCustomThemes(listener: () => void): () => void {
   customThemeListeners.add(listener);
   const unsubscribeEnvironment = subscribeAtomChanges(environmentThemeDefinitionsAtom, () =>
     listener(),
   );
+  const unsubscribePortal = subscribeToPortalThemes(listener);
   if (typeof window === "undefined") {
     return () => {
       customThemeListeners.delete(listener);
       unsubscribeEnvironment();
+      unsubscribePortal();
     };
   }
   const handleStorage = (event: StorageEvent) => {
@@ -402,6 +434,7 @@ export function subscribeToCustomThemes(listener: () => void): () => void {
   return () => {
     customThemeListeners.delete(listener);
     unsubscribeEnvironment();
+    unsubscribePortal();
     window.removeEventListener("storage", handleStorage);
   };
 }
@@ -1226,30 +1259,69 @@ export function updateThemeColorFamily(
   }
 }
 
-const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
+/** Core built-ins and Portal's design-system themes: ids a saved theme cannot take. */
+const MAINTAINER_THEME_IDS: ReadonlySet<string> = new Set([
+  ...BUILT_IN_THEMES.map((theme) => theme.id),
+  ...PORTAL_THEME_INDEX.map((theme) => theme.id),
+]);
 
+/** A built-in Portal theme's colors arrive with its chunk; until then only its summary answers. */
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
   return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
+    BUILT_IN_THEMES.find((definition) => definition.id === themeId) ??
+    getLoadedPortalTheme(themeId)?.theme ??
     getCustomThemes().find((definition) => definition.id === themeId) ??
     getEnvironmentThemes().find((definition) => definition.id === themeId) ??
     null
   );
 }
 
+const summaryCache = new WeakMap<ThemeDefinition, ThemeSummary>();
+
+function summaryOf(definition: ThemeDefinition): ThemeSummary {
+  let summary = summaryCache.get(definition);
+  if (!summary) {
+    summary = summarizeTheme(definition);
+    summaryCache.set(definition, summary);
+  }
+  return summary;
+}
+
+/** Every known theme, loaded or not: enough for the picker, the mode logic, and the first paint. */
+export function getThemeSummary(theme: ThemePreference): ThemeSummary | null {
+  const themeId = themeIdFromPreference(theme);
+  const portal = getPortalThemeSummary(themeId);
+  if (portal) return portal;
+  const definition =
+    BUILT_IN_THEMES.find((definition) => definition.id === themeId) ??
+    getCustomThemes().find((definition) => definition.id === themeId) ??
+    getEnvironmentThemes().find((definition) => definition.id === themeId) ??
+    null;
+  return definition === null ? null : summaryOf(definition);
+}
+
+/** The definition once it can be had: a Portal theme's chunk fetched, any other as it is. */
+export function loadThemeDefinition(theme: ThemePreference): Promise<ThemeDefinition | null> {
+  const themeId = themeIdFromPreference(theme);
+  return isPortalThemeId(themeId)
+    ? loadPortalTheme(themeId).then((module) => module.theme)
+    : Promise.resolve(getThemeDefinition(theme));
+}
+
+/** Whether painting the theme now shows the right thing: its colors are here, or it is no theme and stock stands. */
+export function isThemePaintable(theme: ThemePreference): boolean {
+  return getThemeDefinition(theme) !== null || getThemeSummary(theme) === null;
+}
+
 export function themeAllowsSidebarArtwork(theme: ThemePreference): boolean {
   const themeId = themeIdFromPreference(theme);
-  return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId)?.sidebarArtwork ===
-    true
-  );
+  return BUILT_IN_THEMES.find((definition) => definition.id === themeId)?.sidebarArtwork === true;
 }
 
 /** Every selection path must check single-appearance themes to keep mix and appearance tiles in sync. */
-export function singleAppearanceOf(theme: ThemeDefinition): ThemeAppearance | null {
-  const modes = getThemeModes(theme);
-  return modes.length === 1 ? modes[0]! : null;
+export function singleAppearanceOf(theme: ThemeSummary): ThemeAppearance | null {
+  return theme.modes.length === 1 ? theme.modes[0]! : null;
 }
 
 export function getThemeColorsForMode(
@@ -1269,7 +1341,7 @@ export function getThemePreferenceMode(theme: ThemePreference): ThemeAppearance 
   if (theme === "light" || theme === "dark") return theme;
   const legacyMode = legacyThemeMode(theme);
   if (legacyMode) return legacyMode;
-  return getThemeDefinition(theme)?.appearance ?? null;
+  return getThemeSummary(theme)?.appearance ?? null;
 }
 
 export function themeIdFromName(name: string): string {
@@ -1375,7 +1447,7 @@ export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   }
   const library = getWritableCustomThemeLibrary();
   if (
-    BUILT_IN_THEME_DEFINITIONS.some((existing) => existing.id === theme.id) ||
+    MAINTAINER_THEME_IDS.has(theme.id) ||
     library.storedThemes.some((storedTheme) => storedThemeHasId(storedTheme, theme.id))
   ) {
     throw new Error(
@@ -1444,7 +1516,7 @@ export function replaceCustomThemeCollection(
       m(msg("Your installed themes changed while this package was downloading. Try again.")),
     );
   }
-  const occupiedIds = new Set(BUILT_IN_THEME_DEFINITIONS.map((theme) => theme.id));
+  const occupiedIds = new Set(MAINTAINER_THEME_IDS);
   for (const storedTheme of library.storedThemes) {
     if (
       !storedThemeHasCollectionId(storedTheme, collectionId) &&
@@ -1726,6 +1798,7 @@ export function applyThemeColorPreview(
   appearance: ThemeAppearance,
   css?: string,
 ): void {
+  setAppliedThemeId(null);
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   if (!root?.style) return;
@@ -1740,14 +1813,17 @@ export function applyThemeColorPreview(
   setThemePreviewAppearance(appearance);
 }
 
-export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppearance): void {
-  if (typeof document === "undefined") return;
+/** Paints the theme, or returns false for a known theme whose colors are still loading, leaving the current paint. */
+export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppearance): boolean {
+  if (!isThemePaintable(theme)) return false;
+  const palette = getThemeDefinition(theme);
+  setAppliedThemeId(palette?.id ?? null);
+  if (typeof document === "undefined") return true;
 
   const root = document.documentElement;
-  if (!root?.style) return;
+  if (!root?.style) return true;
 
   setThemePreviewAppearance(null);
-  const palette = getThemeDefinition(theme);
   applyThemeCss(palette?.css);
   applyThemeBackground(palette?.id);
 
@@ -1759,7 +1835,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
     applyContextChipVariables(root, colors);
-    return;
+    return true;
   }
 
   delete root.dataset.themeId;
@@ -1767,6 +1843,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
     root.style.removeProperty(variable);
   }
   applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
+  return true;
 }
 
 export function resolveThemeAppearance(
@@ -1780,17 +1857,15 @@ export function resolveThemeAppearance(
   const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
   if (mode === "system") {
     if (halves?.[systemAppearance]) return systemAppearance;
-    const definition = getThemeDefinition(theme);
-    return definition && getThemeColorsForMode(definition, systemAppearance) === null
-      ? definition.appearance
+    const summary = getThemeSummary(theme);
+    return summary && !summary.modes.includes(systemAppearance)
+      ? summary.appearance
       : systemAppearance;
   }
   if (mode === "light" || mode === "dark") {
     if (halves?.[mode]) return mode;
-    const definition = getThemeDefinition(theme);
-    return definition && getThemeColorsForMode(definition, mode) === null
-      ? definition.appearance
-      : mode;
+    const summary = getThemeSummary(theme);
+    return summary && !summary.modes.includes(mode) ? summary.appearance : mode;
   }
   return getThemePreferenceMode(theme) ?? "light";
 }
@@ -1803,28 +1878,24 @@ export function resolveDesktopTheme(
 ): "light" | "dark" | "system" {
   const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
   if (mode === "system") {
-    const definition = getThemeDefinition(theme);
+    const summary = getThemeSummary(theme);
     const hasLightMode =
-      halves?.light !== undefined ||
-      (definition !== null && getThemeColorsForMode(definition, "light") !== null);
+      halves?.light !== undefined || (summary !== null && summary.modes.includes("light"));
     const hasDarkMode =
-      halves?.dark !== undefined ||
-      (definition !== null && getThemeColorsForMode(definition, "dark") !== null);
-    return definition && (!hasLightMode || !hasDarkMode) ? definition.appearance : "system";
+      halves?.dark !== undefined || (summary !== null && summary.modes.includes("dark"));
+    return summary && (!hasLightMode || !hasDarkMode) ? summary.appearance : "system";
   }
   if (mode === "light" || mode === "dark") {
     if (halves?.[mode]) return mode;
-    const definition = getThemeDefinition(theme);
-    return definition && getThemeColorsForMode(definition, mode) === null
-      ? definition.appearance
-      : mode;
+    const summary = getThemeSummary(theme);
+    return summary && !summary.modes.includes(mode) ? summary.appearance : mode;
   }
   return getThemePreferenceMode(theme) ?? "system";
 }
 
 export function isKnownThemePreference(theme: string): boolean {
   if (theme === "light" || theme === "dark" || theme === "system") return true;
-  return getThemeDefinition(theme) !== null;
+  return getThemeSummary(theme) !== null;
 }
 
 export type ThemeHalves = Readonly<{ light?: string; dark?: string }>;
@@ -1838,10 +1909,8 @@ export function parseThemeHalves(raw: string | null): ThemeHalves | null {
     for (const appearance of ["light", "dark"] as const) {
       const themeId = value[appearance];
       if (typeof themeId !== "string") continue;
-      const definition = getThemeDefinition(themeId);
-      if (definition && getThemeColorsForMode(definition, appearance) !== null) {
-        halves[appearance] = definition.id;
-      }
+      const summary = getThemeSummary(themeId);
+      if (summary?.modes.includes(appearance)) halves[appearance] = summary.id;
     }
     return halves.light !== undefined || halves.dark !== undefined ? halves : null;
   } catch {

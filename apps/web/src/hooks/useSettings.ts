@@ -34,7 +34,7 @@ import {
 import { ensureLocalApi } from "~/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
 import {
-  getThemeDefinition,
+  getThemeSummary,
   getThemePreviewSidebarArtwork,
   resolveThemeHalf,
   subscribeToThemePreview,
@@ -434,11 +434,10 @@ export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMod
     () => null,
   );
   const activeTheme = resolveThemeHalf(theme, themeHalves, resolvedTheme);
-  const activeThemeDefinition = getThemeDefinition(activeTheme);
   return resolveEnvironmentIdentificationMode({
     mode,
     settingsHydrated,
-    paletteThemeActive: previewSidebarArtwork !== null || activeThemeDefinition !== null,
+    paletteThemeActive: previewSidebarArtwork !== null || getThemeSummary(activeTheme) !== null,
     paletteThemeAllowsArtwork: previewSidebarArtwork ?? themeAllowsSidebarArtwork(activeTheme),
   });
 }

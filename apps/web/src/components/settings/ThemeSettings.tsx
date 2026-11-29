@@ -14,14 +14,17 @@ import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme"
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import {
-  getThemeDefinition,
+  getThemeSummary,
   singleAppearanceOf,
   getThemeModes,
   removeCustomThemes,
   serializeThemeFile,
+  summarizeTheme,
   type ThemeAppearance,
   type ThemeDefinition,
   type ThemeHalves,
+  type ThemeSummary,
+  PORTAL_THEME_PRESETS,
   T3_CHAT_THEME,
   EMBER_THEME,
   GROVE_THEME,
@@ -55,16 +58,37 @@ import {
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT } from "gt-react";
 
-const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
-  T3_CHAT_THEME,
-  GROVE_THEME,
-  OCEAN_THEME,
-  EMBER_THEME,
-  IRIS_THEME,
+const MAINTAINER_THEMES: ReadonlyArray<ThemeSummary> = [
+  ...PORTAL_THEME_PRESETS,
+  ...[T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME].map(summarizeTheme),
 ];
 
-function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
+/** Themes by collection, in order; a theme without one stands alone. */
+function groupByCollection(
+  themes: ReadonlyArray<ThemeSummary>,
+): ReadonlyArray<[groupId: string, themes: ReadonlyArray<ThemeSummary>]> {
+  const groups = new Map<string, ThemeSummary[]>();
+  for (const theme of themes) {
+    const groupId = theme.collection ? `collection:${theme.collection.id}` : `theme:${theme.id}`;
+    const group = groups.get(groupId);
+    if (group) group.push(theme);
+    else groups.set(groupId, [theme]);
+  }
+  return [...groups.entries()];
+}
+
+const MAINTAINER_THEME_COLLECTIONS = groupByCollection(MAINTAINER_THEMES);
+
+function collectionVariantLabels(themes: ReadonlyArray<ThemeSummary>): ReadonlyArray<string> {
   if (themes.length === 0) return [];
+  // A family names its variants after itself: "Tokyo Night Storm" reads "Storm" beside "Tokyo Night".
+  const family = themes[0]!.collection?.label;
+  if (family !== undefined && themes.every((theme) => theme.collection?.label === family)) {
+    return themes.map((theme) => {
+      const rest = theme.label.startsWith(family) ? theme.label.slice(family.length) : theme.label;
+      return rest.replace(/^[\s,:-]+/, "").trim() || theme.label;
+    });
+  }
   const words = themes.map((theme) => theme.label.trim().split(/\s+/));
   const firstWords = words[0]!;
   const sharedWordCount = firstWords.findIndex((word, index) =>
@@ -471,7 +495,7 @@ function ThemeLibraryCard({
   );
 }
 
-function CustomThemeCollectionCard({
+function ThemeCollectionCard({
   themes,
   activeModesFor,
   onUse,
@@ -481,14 +505,14 @@ function CustomThemeCollectionCard({
   onDownload,
   onRemove,
 }: {
-  themes: ReadonlyArray<ThemeDefinition>;
+  themes: ReadonlyArray<ThemeSummary>;
   activeModesFor: (themeId: string) => ReadonlyArray<ThemeMode>;
-  onUse: (theme: ThemeDefinition) => void;
-  onUseMode: (theme: ThemeDefinition, mode: ThemeMode) => void;
-  onDuplicate: (theme: ThemeDefinition) => void;
-  onEdit: (theme: ThemeDefinition) => void;
-  onDownload: (theme: ThemeDefinition) => void;
-  onRemove: (theme: ThemeDefinition) => void;
+  onUse: (theme: ThemeSummary) => void;
+  onUseMode: (theme: ThemeSummary, mode: ThemeMode) => void;
+  onDuplicate: (theme: ThemeSummary) => void;
+  onEdit?: (theme: ThemeSummary) => void;
+  onDownload?: (theme: ThemeSummary) => void;
+  onRemove?: (theme: ThemeSummary) => void;
 }) {
   const [variantIndex, setVariantIndex] = useState(() => {
     const activeIndex = themes.findIndex((theme) => activeModesFor(theme.id).length > 0);
@@ -502,10 +526,11 @@ function CustomThemeCollectionCard({
   if (!theme) return null;
   const collectionLabel = theme.collection?.label ?? theme.label;
   const variantLabels = collectionVariantLabels(themes);
-  const defaultLightTheme = themes.find((candidate) => getThemeModes(candidate).includes("light"));
-  const defaultDarkTheme = themes.find((candidate) => getThemeModes(candidate).includes("dark"));
+  const defaultLightTheme = themes.find((candidate) => candidate.modes.includes("light"));
+  const defaultDarkTheme = themes.find((candidate) => candidate.modes.includes("dark"));
   const selectCollectionDefaults = () => {
-    if (themes.length === 1) {
+    // One theme, or a family of whole themes, uses the one shown; single-mode variants pair a light with a dark.
+    if (themes.length === 1 || themes.every((variant) => singleAppearanceOf(variant) === null)) {
       onUse(theme);
       return;
     }
@@ -518,10 +543,10 @@ function CustomThemeCollectionCard({
     <ThemeLibraryCard
       activeModes={activeModesFor(theme.id)}
       isActive={false}
-      onDownload={() => onDownload(theme)}
       onDuplicate={() => onDuplicate(theme)}
-      onEdit={() => onEdit(theme)}
-      onRemove={() => onRemove(theme)}
+      {...(onEdit ? { onEdit: () => onEdit(theme) } : {})}
+      {...(onDownload ? { onDownload: () => onDownload(theme) } : {})}
+      {...(onRemove ? { onRemove: () => onRemove(theme) } : {})}
       onUse={selectCollectionDefaults}
       onUseMode={(mode) => onUseMode(theme, mode)}
       theme={getThemeCardDefinition(theme)}
@@ -579,9 +604,10 @@ export function ThemeLibrary({
   const gt = useGT();
   const openThemeEditor = useThemeEditorStore((store) => store.openThemeEditor);
   const environmentThemes = useEnvironmentThemeDefinitions();
+  const customThemeSummaries = customThemes.map(summarizeTheme);
   const [themeRemovalTarget, setThemeRemovalTarget] = useState<{
-    theme: ThemeDefinition;
-    collectionThemes: ReadonlyArray<ThemeDefinition>;
+    theme: ThemeSummary;
+    collectionThemes: ReadonlyArray<ThemeSummary>;
   } | null>(null);
   const [isThemeRemovalOpen, setIsThemeRemovalOpen] = useState(false);
   const [themeIdsToRemove, setThemeIdsToRemove] = useState<ReadonlyArray<string>>([]);
@@ -619,8 +645,8 @@ export function ThemeLibrary({
   };
 
   const handleRemoveTheme = (
-    customTheme: ThemeDefinition,
-    collectionThemes: ReadonlyArray<ThemeDefinition>,
+    customTheme: ThemeSummary,
+    collectionThemes: ReadonlyArray<ThemeSummary>,
   ) => {
     setThemeRemovalTarget({ theme: customTheme, collectionThemes });
     setThemeIdsToRemove(collectionThemes.length > 1 ? [] : [customTheme.id]);
@@ -631,7 +657,7 @@ export function ThemeLibrary({
     if (!themeRemovalTarget) return;
     const removedIds = new Set(themeIdsToRemove);
     if (removedIds.size === 0) return;
-    const removesBase = removedIds.has(getThemeDefinition(theme)?.id ?? "");
+    const removesBase = removedIds.has(getThemeSummary(theme)?.id ?? "");
     // Read raw halves before persistTheme clears them; themeHalves omits published themes not yet streamed
     // in.
     const storedHalves = readThemeHalvesRaw();
@@ -656,7 +682,7 @@ export function ThemeLibrary({
     setIsThemeRemovalOpen(false);
   };
 
-  const baseCardId = getThemeDefinition(theme)?.id ?? null;
+  const baseCardId = getThemeSummary(theme)?.id ?? null;
   const lightOwner = themeHalves?.light ?? baseCardId;
   const darkOwner = themeHalves?.dark ?? baseCardId;
 
@@ -680,12 +706,12 @@ export function ThemeLibrary({
   };
 
   const activeThemeForAppearance =
-    getThemeDefinition((initialAppearance === "light" ? lightOwner : darkOwner) ?? "") ?? null;
+    getThemeSummary((initialAppearance === "light" ? lightOwner : darkOwner) ?? "") ?? null;
 
   const cardDefById = (id: string | null): ThemeCardDefinition => {
     if (id === null) return STANDARD_THEME_CARDS[0]!;
-    const definition = getThemeDefinition(id);
-    return definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARDS[0]!;
+    const summary = getThemeSummary(id);
+    return summary ? getThemeCardDefinition(summary) : STANDARD_THEME_CARDS[0]!;
   };
 
   const pickColors = (id: string | null, appearance: ThemeAppearance) => {
@@ -766,19 +792,8 @@ export function ThemeLibrary({
     </div>
   );
 
-  const customThemeCollections = [
-    ...customThemes
-      .reduce((groups, customTheme) => {
-        const groupId = customTheme.collection
-          ? `collection:${customTheme.collection.id}`
-          : `theme:${customTheme.id}`;
-        const group = groups.get(groupId);
-        if (group) group.push(customTheme);
-        else groups.set(groupId, [customTheme]);
-        return groups;
-      }, new Map<string, ThemeDefinition[]>())
-      .entries(),
-  ];
+  const customThemeCollections = groupByCollection(customThemeSummaries);
+  const customThemeById = (id: string) => customThemes.find((candidate) => candidate.id === id);
 
   const renderPairGrid = () => (
     <div
@@ -803,32 +818,29 @@ export function ThemeLibrary({
           theme={standardTheme}
         />
       ))}
-      {MAINTAINER_THEMES.map((maintainerTheme) => {
-        const card = getThemeCardDefinition(maintainerTheme);
-        return (
-          <ThemeLibraryCard
-            activeModes={pickedModesFor(maintainerTheme.id)}
-            isActive={false}
-            key={maintainerTheme.id}
-            onDuplicate={() =>
-              openThemeEditor({
-                editingThemeId: null,
-                seedThemeId: maintainerTheme.id,
-                seedName: `${maintainerTheme.label} copy`,
-                initialAppearance,
-              })
-            }
-            onUse={() => persistTheme(maintainerTheme.id)}
-            onUseMode={handlePairPick(maintainerTheme.id)}
-            theme={card}
-          />
-        );
-      })}
+      {MAINTAINER_THEME_COLLECTIONS.map(([collectionId, themes]) => (
+        <ThemeCollectionCard
+          activeModesFor={pickedModesFor}
+          key={collectionId}
+          onDuplicate={(maintainerTheme) =>
+            openThemeEditor({
+              editingThemeId: null,
+              seedThemeId: maintainerTheme.id,
+              seedName: `${maintainerTheme.label} copy`,
+              initialAppearance,
+            })
+          }
+          onUse={(maintainerTheme) => persistTheme(maintainerTheme.id)}
+          onUseMode={(maintainerTheme, mode) => handlePairPick(maintainerTheme.id)(mode)}
+          themes={themes}
+        />
+      ))}
       {environmentThemes
         .filter(
           // Saved themes win id resolution; show only their card to avoid duplicate keys.
           (environmentTheme) => !customThemes.some((theme) => theme.id === environmentTheme.id),
         )
+        .map(summarizeTheme)
         .map((environmentTheme) => (
           <ThemeLibraryCard
             activeModes={pickedModesFor(environmentTheme.id)}
@@ -852,12 +864,15 @@ export function ThemeLibrary({
           />
         ))}
       {customThemeCollections.map(([collectionId, themes]) => (
-        <CustomThemeCollectionCard
+        <ThemeCollectionCard
           activeModesFor={pickedModesFor}
           key={collectionId}
-          onDownload={(customTheme) =>
-            downloadThemeFile(`${customTheme.id}.json`, serializeThemeFile(customTheme))
-          }
+          onDownload={(customTheme) => {
+            const definition = customThemeById(customTheme.id);
+            if (definition) {
+              downloadThemeFile(`${definition.id}.json`, serializeThemeFile(definition));
+            }
+          }}
           onDuplicate={(customTheme) =>
             openThemeEditor({
               editingThemeId: null,
@@ -876,9 +891,9 @@ export function ThemeLibrary({
           }
           onRemove={(customTheme) => handleRemoveTheme(customTheme, themes)}
           onUse={(customTheme) => {
-            const modes = getThemeModes(customTheme);
-            if (modes.length === 1) assignHalf(modes[0]!, customTheme.id);
-            else persistTheme(customTheme.id);
+            const half = singleAppearanceOf(customTheme);
+            if (half === null) persistTheme(customTheme.id);
+            else assignHalf(half, customTheme.id);
           }}
           onUseMode={(customTheme, mode) => handlePairPick(customTheme.id)(mode)}
           themes={themes}

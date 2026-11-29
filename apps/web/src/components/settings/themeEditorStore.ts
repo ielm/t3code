@@ -1,7 +1,8 @@
 import { create } from "zustand";
 
 import {
-  getThemeDefinition,
+  getThemeSummary,
+  loadThemeDefinition,
   type ThemeAppearance,
   type ThemeHalves,
   type ThemePreference,
@@ -28,7 +29,15 @@ let nextSessionId = 0;
 
 export const useThemeEditorStore = create<ThemeEditorStore>((set) => ({
   session: null,
-  openThemeEditor: (session) => set({ session: { ...session, id: ++nextSessionId } }),
+  openThemeEditor: (session) => {
+    // A Portal theme seed's colors live in its chunk; the host mounts the panel once they land.
+    if (session.seedThemeId !== null) {
+      void loadThemeDefinition(session.seedThemeId).catch((cause: unknown) => {
+        console.error(`Failed to load the ${session.seedThemeId} theme.`, cause);
+      });
+    }
+    set({ session: { ...session, id: ++nextSessionId } });
+  },
   closeThemeEditor: () => set({ session: null }),
 }));
 
@@ -43,9 +52,9 @@ export function toggleThemeEditorForTheme(input: {
     return;
   }
 
-  const baseThemeId = getThemeDefinition(input.theme)?.id ?? null;
+  const baseThemeId = getThemeSummary(input.theme)?.id ?? null;
   const activeThemeId = input.themeHalves?.[input.initialAppearance] ?? baseThemeId;
-  const seedThemeId = activeThemeId ? (getThemeDefinition(activeThemeId)?.id ?? null) : null;
+  const seedThemeId = activeThemeId ? (getThemeSummary(activeThemeId)?.id ?? null) : null;
   store.openThemeEditor({
     editingThemeId: null,
     seedThemeId,
