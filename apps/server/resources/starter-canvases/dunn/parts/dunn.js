@@ -66,12 +66,23 @@ function resolveTarget(el) {
  * can all mount on simultaneously. Edits in one view propagate automatically to every other view.
  */
 export function createProject(config = {}) {
+  const {
+    tasksData,
+    dependenciesData,
+    resourcesData,
+    assignmentsData,
+    ...rest
+  } = config;
   return new ProjectModel({
     autoSetConstraints: true,
-    hoursPerDay: 8,
-    daysPerWeek: 5,
-    daysPerMonth: 20,
-    ...config,
+    hoursPerDay: 24,
+    daysPerWeek: 7,
+    daysPerMonth: 30,
+    ...(tasksData && !rest.tasks ? { tasks: tasksData } : {}),
+    ...(dependenciesData && !rest.dependencies ? { dependencies: dependenciesData } : {}),
+    ...(resourcesData && !rest.resources ? { resources: resourcesData } : {}),
+    ...(assignmentsData && !rest.assignments ? { assignments: assignmentsData } : {}),
+    ...rest,
   });
 }
 
@@ -112,14 +123,14 @@ export function serializeProject(project) {
       project.startDate instanceof Date
         ? project.startDate.toISOString().slice(0, 10)
         : project.startDate,
-    tasksData: serializeTasks(project.taskStore.rootNode.children ?? []),
-    dependenciesData: project.dependencyStore.records.map((dep) =>
+    tasks: serializeTasks(project.taskStore.rootNode.children ?? []),
+    dependencies: project.dependencyStore.records.map((dep) =>
       serializeRecord(dep, ["id", "fromTask", "toTask", "type", "lag"]),
     ),
-    resourcesData: project.resourceStore.records.map((res) =>
+    resources: project.resourceStore.records.map((res) =>
       serializeRecord(res, ["id", "name", "role"]),
     ),
-    assignmentsData: project.assignmentStore.records.map((asgn) =>
+    assignments: project.assignmentStore.records.map((asgn) =>
       serializeRecord(asgn, ["id", "event", "resource", "units"]),
     ),
   };
@@ -127,17 +138,35 @@ export function serializeProject(project) {
 
 /** Mount a Gantt chart into `el` with Portal canvas defaults. */
 export function gantt(el, options = {}) {
+  const { features, ...rest } = options;
+  const projectStart =
+    options.startDate ??
+    (options.project?.startDate ? new Date(options.project.startDate) : undefined);
+  const defaultSpan =
+    projectStart && !options.endDate
+      ? {
+          startDate: projectStart,
+          endDate: new Date(projectStart.getTime() + 18 * 86400000),
+        }
+      : {};
   return new Gantt({
     appendTo: resolveTarget(el),
     rowHeight: 34,
     barMargin: 6,
-    viewPreset: "weekAndDayLetter",
+    viewPreset: "weekAndDay",
+    tickSize: 64,
+    autoAdjustTimeAxis: false,
     columns: [
       { type: "name", width: 220 },
-      { type: "startdate", width: 96 },
+      { type: "startdate", width: 112 },
       { type: "duration", width: 76 },
     ],
-    ...options,
+    features: {
+      projectLines: false,
+      ...features,
+    },
+    ...defaultSpan,
+    ...rest,
   });
 }
 
@@ -172,7 +201,9 @@ export function scheduler(el, options = {}) {
     appendTo: resolveTarget(el),
     rowHeight: 42,
     barMargin: 6,
-    viewPreset: "weekAndDayLetter",
+    viewPreset: "weekAndDay",
+    tickSize: 64,
+    autoAdjustTimeAxis: false,
     columns: [{ text: "Person", field: "name", width: 160 }],
     ...options,
   });

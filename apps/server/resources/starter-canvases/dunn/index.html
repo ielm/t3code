@@ -30,7 +30,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <form id="add-form" class="flex items-center gap-1.5">
         <input id="task-name" type="text" placeholder="Add a task..." class="w-44 text-xs" />
-        <button type="submit" class="text-xs">Add</button>
+        <button type="button" id="add-btn" class="text-xs">Add</button>
       </form>
       <div id="zoom-controls" class="flex items-center gap-1">
         <button type="button" data-zoom="day" class="text-xs">Days</button>
@@ -61,12 +61,12 @@
 
   const DEFAULT_PROJECT = {
     startDate: isoDay(-1),
-    resourcesData: [
+    resources: [
       { id: "r1", name: "Alex", role: "Lead" },
       { id: "r2", name: "Sam", role: "Design" },
       { id: "r3", name: "Jordan", role: "Ops" },
     ],
-    tasksData: [
+    tasks: [
       {
         id: 1,
         name: "Launch Milestone",
@@ -90,14 +90,14 @@
         ],
       },
     ],
-    dependenciesData: [
+    dependencies: [
       { id: 1, fromTask: 11, toTask: 12 },
       { id: 2, fromTask: 12, toTask: 13 },
       { id: 3, fromTask: 13, toTask: 14 },
       { id: 4, fromTask: 14, toTask: 21 },
       { id: 5, fromTask: 21, toTask: 22 },
     ],
-    assignmentsData: [
+    assignments: [
       { id: "a1", event: 11, resource: "r1" },
       { id: "a2", event: 12, resource: "r2" },
       { id: "a3", event: 13, resource: "r3" },
@@ -158,7 +158,7 @@
         project,
         taskRenderer({ taskRecord, renderData }) {
           if (taskRecord.status) renderData.wrapperCls.add(`status-${taskRecord.status}`);
-          return taskRecord.name;
+          return taskRecord.isParent || taskRecord.isMilestone ? "" : taskRecord.name;
         },
       });
     } else if (kind === "calendar") {
@@ -218,7 +218,7 @@
     });
   }
 
-  const ZOOM_PRESETS = { day: "hourAndDay", week: "weekAndDayLetter", month: "monthAndYear" };
+  const ZOOM_PRESETS = { day: "hourAndDay", week: "weekAndDay", month: "monthAndYear" };
   for (const btn of zoomControls.querySelectorAll("button[data-zoom]")) {
     btn.addEventListener("click", () => {
       if (activeWidget && "viewPreset" in activeWidget) {
@@ -227,8 +227,7 @@
     });
   }
 
-  document.getElementById("add-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
+  async function addTaskFromInput() {
     const input = document.getElementById("task-name");
     const name = input.value.trim();
     if (!name) return;
@@ -244,7 +243,13 @@
     await project.commitAsync();
     input.value = "";
     scheduleSave();
+  }
+
+  document.getElementById("add-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await addTaskFromInput();
   });
+  document.getElementById("add-btn").addEventListener("click", addTaskFromInput);
 
   document.getElementById("send-btn").addEventListener("click", () => {
     canvas.send("schedule-summary", {

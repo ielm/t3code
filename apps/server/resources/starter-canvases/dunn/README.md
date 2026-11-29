@@ -22,10 +22,10 @@ Dunn puts **Gantt**, **Calendar**, **TaskBoard**, **Scheduler**, and **TreeGrid*
 
 ## Core API
 
-- `createProject({ startDate, tasksData, dependenciesData, resourcesData, assignmentsData })`
-  - Returns a `ProjectModel` (`autoSetConstraints: true`).
+- `createProject({ startDate, tasks, dependencies, resources, assignments })`
+  - Returns a `ProjectModel` (`autoSetConstraints: true`, `hoursPerDay: 24`).
   - Listen for edits with `project.on("dataReady", () => ...)` or store events (`project.taskStore.on("change", ...)`).
-  - `serializeProject(project)` returns plain JSON (`{ startDate, tasksData, dependenciesData, resourcesData, assignmentsData }`) ready for `canvas.setState({ project: serializeProject(project) })`.
+  - `serializeProject(project)` returns plain JSON (`{ startDate, tasks, dependencies, resources, assignments }`) ready for `canvas.setState({ project: serializeProject(project) })`.
 - `gantt(el, { project, columns?, viewPreset?, features?, taskRenderer? })`
   - Interactive Gantt with drag-to-reschedule, resize, dependency arrows, milestones (`duration: 0`), parent task rollups, and inline cell editing.
 - `calendar(el, { project, date?, mode?, modes?, sidebar? })`
@@ -59,11 +59,11 @@ Status classes supported out of the box (pass via `taskRenderer` / `eventRendere
   const project = createProject(
     canvas.state.project ?? {
       startDate: "2026-05-04",
-      tasksData: [
+      tasks: [
         { id: 1, name: "Plan trip", startDate: "2026-05-04", duration: 3, status: "in_progress", percentDone: 50 },
         { id: 2, name: "Book flights", startDate: "2026-05-07", duration: 2, status: "open" },
       ],
-      dependenciesData: [{ id: 1, fromTask: 1, toTask: 2 }],
+      dependencies: [{ id: 1, fromTask: 1, toTask: 2 }],
     },
   );
   const view = gantt("#gantt", { project });
