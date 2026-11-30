@@ -73,7 +73,7 @@ if [[ -z "$DMG_PATH" || ! -f "$DMG_PATH" ]]; then
 fi
 
 # Ensure no Portal or T3 Code desktop app is currently running before modifying /Applications or backing up SQLite.
-for proc_name in "Portal" "Portal (Nightly)" "T3 Code" "T3 Code (ielm)" "T3 Code (Nightly)"; do
+for proc_name in "Portal" "Portal (Beta)" "Portal (Nightly)" "T3 Code" "T3 Code (Beta)" "T3 Code (ielm)" "T3 Code (Nightly)"; do
   if pgrep -x "$proc_name" >/dev/null 2>&1; then
     echo "Refusing to continue while '$proc_name' is running. Quit it first (Cmd+Q), then rerun this script." >&2
     exit 1
