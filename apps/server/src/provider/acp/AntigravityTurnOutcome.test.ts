@@ -8,12 +8,17 @@ import * as Path from "effect/Path";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts";
 
-import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+import {
+  readAntigravityOAuthTokenExpired,
+  watchAntigravityPromptOutcome,
+} from "./AntigravityTurnOutcome.ts";
 
 const USER_INPUT = 14;
 const PLANNER_RESPONSE = 15;
+const SYSTEM_MESSAGE = 101;
 const TOOL = 8;
 const ERROR_MESSAGE = 17;
+const DONE_STATUS = 3;
 
 // Error-step payloads trimmed from Antigravity 1.4.5 against a local Gemini endpoint.
 const errorPayload = (error: string) =>
@@ -388,5 +393,161 @@ describe("watchAntigravityPromptOutcome", () => {
         }),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "detects silent unanswered prompts and OAuth context-canceled logs for automatic runtime restart",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profileDirectory = yield* fs.makeTempDirectoryScoped();
+        const sessionId = "0dafb522-e8c4-413a-8ae2-d510b040ca98";
+        const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+        const logs = path.join(profileDirectory, "antigravity-acp", "log");
+        yield* fs.makeDirectory(conversations, { recursive: true });
+        yield* fs.makeDirectory(logs, { recursive: true });
+        let nextIndex = 0;
+        const appendSteps = (steps: ReadonlyArray<readonly [number, Uint8Array, number?]>) => {
+          const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
+          try {
+            database.exec(
+              "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)",
+            );
+            const insert = database.prepare("INSERT INTO steps VALUES (?, ?, ?, ?)");
+            for (const [type, payload, status] of steps) {
+              insert.run(nextIndex++, type, status ?? DONE_STATUS, payload);
+            }
+          } finally {
+            database.close();
+          }
+        };
+
+        const input = Buffer.from("follow-up message");
+        const reply = Buffer.from("partial answer");
+        const wake = Buffer.from("[Message] priority=MESSAGE_PRIORITY_HIGH task finished");
+
+        // An unanswered USER_INPUT with no usage or output requests runtime restart + resend.
+        const checkEmpty = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
+          pid: 31428,
+        });
+        appendSteps([[USER_INPUT, input]]);
+        assert.deepEqual(yield* checkEmpty({ stopReason: "end_turn" }), {
+          ...reusable({
+            class: "provider_error",
+            message:
+              "Antigravity stopped before answering this message. Restarting Antigravity to retry.",
+            code: "ANTIGRAVITY_EMPTY_TURN",
+            retryable: true,
+          }),
+          restartRuntimeBeforeResume: true,
+        });
+        // Native slash commands and turns that produced output are not flagged as empty turns.
+        assert.isUndefined(
+          yield* checkEmpty({ stopReason: "end_turn" }, { isNativeSlashCommand: true }),
+        );
+        assert.isUndefined(yield* checkEmpty({ stopReason: "end_turn" }, { hasOutput: true }));
+        assert.isUndefined(
+          yield* checkEmpty({
+            stopReason: "end_turn",
+            usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 },
+          }),
+        );
+
+        // Symlinked log files are ignored.
+        const foreignLog = path.join(profileDirectory, "outside.log");
+        yield* fs.writeFileString(
+          foreignLog,
+          'E1129 22:34:29.389022 61 server.go:1667] Failed to get OAuth token: failed to compute token: Post "https://oauth2.googleapis.com/token": context canceled\n',
+        );
+        yield* fs.symlink(foreignLog, path.join(logs, "acp-server-20261129_213411-99999.log"));
+        assert.isFalse(yield* readAntigravityOAuthTokenExpired(profileDirectory, 99999));
+
+        // Real agy log with expired ADC OAuth context fails mid-turn wakes with restart + continue.
+        yield* fs.writeFileString(
+          path.join(logs, "acp-server-20261129_213411-31428.log"),
+          'I1129 21:34:11.183706 1 serve.go:30] Starting ACP server (pid 31428)\nE1129 22:34:29.389022 61 server.go:1667] Failed to get OAuth token: failed to compute token: Post "https://oauth2.googleapis.com/token": context canceled\n',
+        );
+        assert.isTrue(yield* readAntigravityOAuthTokenExpired(profileDirectory, 31428));
+        assert.isFalse(yield* readAntigravityOAuthTokenExpired(profileDirectory, 12345));
+
+        const checkMidTurnWake = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
+          pid: 31428,
+        });
+        appendSteps([
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+          [SYSTEM_MESSAGE, wake],
+        ]);
+        assert.deepEqual(
+          yield* checkMidTurnWake({
+            stopReason: "end_turn",
+            usage: { inputTokens: 400, outputTokens: 20, totalTokens: 420 },
+          }),
+          {
+            ...reusable({
+              class: "provider_error",
+              message:
+                "Antigravity's OAuth session expired before it could finish this turn. Restarting Antigravity to continue.",
+              code: "OAUTH_TOKEN_EXPIRED",
+              retryable: true,
+            }),
+            resumeWith: "continue",
+            restartRuntimeBeforeResume: true,
+          },
+        );
+
+        // A turn that already finished its final PLANNER_RESPONSE before the background OAuth log
+        // fired is still treated as completed (the next turn recycles the unhealthy process).
+        const checkFinished = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
+          pid: 31428,
+        });
+        appendSteps([
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply, DONE_STATUS],
+        ]);
+        assert.isUndefined(
+          yield* checkFinished({
+            stopReason: "end_turn",
+            usage: { inputTokens: 50, outputTokens: 10, totalTokens: 60 },
+          }),
+        );
+
+        // Escaped quotes inside Go %q monitor log lines (seen before server.go's 5s ticker) also match.
+        yield* fs.writeFileString(
+          path.join(logs, "acp-server-20261129_221656-88583.log"),
+          'I1129 23:16:52.382122 18913 runner.go:961] Monitor sir_flash_lite FINISHED: triggered=false, reason="Failed: LLM call failed: Post \\"https://oauth2.googleapis.com/token\\": context canceled"\n',
+        );
+        assert.isTrue(yield* readAntigravityOAuthTokenExpired(profileDirectory, 88583));
+
+        // A turn that settles end_turn immediately after a completed GENERIC tool step (before the
+        // 5s OAuth log ticker fires) still restarts Antigravity and resumes with "continue".
+        const GENERIC = 132;
+        const checkMidTool = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
+          pid: 12345,
+        });
+        appendSteps([
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply, DONE_STATUS],
+          [GENERIC, Buffer.from("tool result"), DONE_STATUS],
+        ]);
+        assert.deepEqual(
+          yield* checkMidTool({
+            stopReason: "end_turn",
+            usage: { inputTokens: 500, outputTokens: 40, totalTokens: 540 },
+          }),
+          {
+            ...reusable({
+              class: "provider_error",
+              message:
+                "Antigravity stopped after a tool call before finishing its reply. Restarting Antigravity to continue.",
+              code: "ANTIGRAVITY_INCOMPLETE_TURN",
+              retryable: true,
+            }),
+            resumeWith: "continue",
+            restartRuntimeBeforeResume: true,
+          },
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

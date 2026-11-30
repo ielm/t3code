@@ -544,6 +544,132 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
   );
 
   it.effect(
+    "keeps a previously-reported child at work while follow-up messages or post-report tools run",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-followup-work-" });
+        const writeFile = (segments: ReadonlyArray<string>, body: string) => {
+          const file = path.join(profile, "antigravity-acp", "brain", ...segments);
+          return fs
+            .makeDirectory(path.dirname(file), { recursive: true })
+            .pipe(Effect.andThen(fs.writeFileString(file, body)));
+        };
+        const writeJson = (segments: ReadonlyArray<string>, value: unknown) =>
+          writeFile(segments, JSON.stringify(value));
+        const writeTranscript = (steps: ReadonlyArray<Record<string, unknown>>) =>
+          writeFile(
+            [CHILD, ".system_generated", "logs", "transcript.jsonl"],
+            `${steps.map((step) => JSON.stringify(step)).join("\n")}\n`,
+          );
+        const checkAtWork = () =>
+          readAntigravityChildrenAtWork({
+            profileDirectory: profile,
+            rootSessionId: ROOT,
+            toolCallIds: ["call_audit"],
+          });
+
+        yield* writeJson([ROOT, ".system_generated", "subagents", `${CHILD}.json`], {
+          conversationId: CHILD,
+          subagentDescriptor: { typeName: "research", role: "Auditor" },
+          state: "SUBAGENT_STATE_ALIVE",
+        });
+        yield* writeJson([CHILD, ".system_generated", "messages", "launch.json"], {
+          id: "launch",
+          sender: ROOT,
+          timestamp: "2026-11-30T03:38:41Z",
+          priority: "MESSAGE_PRIORITY_HIGH",
+          content: "Audit Batch 5",
+          sourceMetadata: {
+            tool: { conversationId: ROOT, toolCall: { id: "call_audit", name: "invoke_subagent" } },
+          },
+        });
+        yield* writeJson([CHILD, ".system_generated", "messages", "read.json"], { launch: true });
+        yield* writeJson([ROOT, ".system_generated", "messages", "report-1.json"], {
+          id: "report-1",
+          sender: CHILD,
+          timestamp: "2026-11-30T04:06:26Z",
+          content: "Initial report",
+        });
+
+        // After reporting with only send_message + its GENERIC ack, child is idle.
+        yield* writeTranscript([
+          {
+            step_index: 1,
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            created_at: "2026-11-30T04:06:25Z",
+            tool_calls: [{ name: "send_message", args: { Message: '"Initial report"' } }],
+          },
+          {
+            step_index: 2,
+            type: "GENERIC",
+            status: "DONE",
+            created_at: "2026-11-30T04:06:26Z",
+            content: "Message sent.",
+          },
+        ]);
+        expect(yield* checkAtWork()).toEqual([]);
+
+        // Unread high-priority follow-up message keeps the child at work.
+        yield* writeJson([CHILD, ".system_generated", "messages", "followup.json"], {
+          id: "followup",
+          sender: ROOT,
+          timestamp: "2026-11-30T04:05:04Z",
+          priority: "MESSAGE_PRIORITY_HIGH",
+          content: "Do not cut the audit short.",
+          sourceMetadata: {
+            tool: { conversationId: ROOT, toolCall: { id: "call_msg", name: "send_message" } },
+          },
+        });
+        expect(yield* checkAtWork()).toEqual(["call_audit"]);
+
+        // Once read and executing post-report search_web tools, child stays at work.
+        yield* writeJson([CHILD, ".system_generated", "messages", "read.json"], {
+          launch: true,
+          followup: true,
+        });
+        yield* writeTranscript([
+          {
+            step_index: 3,
+            type: "SYSTEM_MESSAGE",
+            status: "DONE",
+            created_at: "2026-11-30T04:06:26Z",
+            content: "priority=MESSAGE_PRIORITY_HIGH Do not cut the audit short.",
+          },
+          {
+            step_index: 4,
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            created_at: "2026-11-30T04:06:27Z",
+            tool_calls: [{ name: "search_web", args: { query: '"DBSP"' } }],
+          },
+          {
+            step_index: 5,
+            type: "GENERIC",
+            status: "DONE",
+            created_at: "2026-11-30T04:07:11Z",
+            content: "Results...",
+          },
+        ]);
+        expect(yield* checkAtWork()).toEqual(["call_audit"]);
+
+        // Once the follow-up finishes with a final PLANNER_RESPONSE, child becomes idle again.
+        yield* writeTranscript([
+          {
+            step_index: 6,
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            created_at: "2026-11-30T04:16:17Z",
+            content: "Final verified report delivered.",
+          },
+        ]);
+        expect(yield* checkAtWork()).toEqual([]);
+      }),
+  );
+
+  it.effect(
     "reads legacy disk-backed swarm worker transcripts and tracks working vs parked or killed members",
     () =>
       Effect.gen(function* () {

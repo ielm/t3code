@@ -1650,6 +1650,450 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live(
+    "restarts the runtime and resumes the same session once when watchPromptOutcome requests restartRuntimeBeforeResume",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-restart-resume");
+        const threadId = ThreadId.make("thread-acp-restart-resume");
+        const expired = {
+          class: "provider_error",
+          message: "Antigravity's OAuth session expired.",
+          code: "OAUTH_TOKEN_EXPIRED",
+          retryable: true,
+        } as const;
+        const promptRuntimes: Array<number> = [];
+        const promptTexts: Array<string> = [];
+        const watchedSessions: Array<string> = [];
+        // Checks 1, 3, and 4 fail with restartRuntimeBeforeResume: turn 1 recovers on runtime 2,
+        // turn 2 retries once on runtime 3 and fails cleanly as reusable, turn 3 runs on runtime 4.
+        let checks = 0;
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            watchPromptOutcome: (sessionId) =>
+              Effect.sync(() => {
+                watchedSessions.push(sessionId);
+                checks += 1;
+                const outcome =
+                  checks === 2 || checks === 5
+                    ? undefined
+                    : {
+                        failure: expired,
+                        threadDisposition: "reusable" as const,
+                        restartRuntimeBeforeResume: true,
+                      };
+                return () => Effect.succeed(outcome);
+              }),
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              wrapRuntime: (runtime, runtimeOrdinal) => ({
+                ...runtime,
+                prompt: (payload) =>
+                  Effect.sync(() => {
+                    promptRuntimes.push(runtimeOrdinal);
+                    promptTexts.push(
+                      payload.prompt
+                        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                        .join("\n"),
+                    );
+                    return { stopReason: "end_turn" as const };
+                  }),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-restart-resume"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const runTurn = (ordinal: number) =>
+          Effect.gen(function* () {
+            yield* runtime.startTurn(
+              makeTurnInput({
+                threadId,
+                providerThread,
+                instanceId,
+                runtimePolicy,
+                now: yield* DateTime.now,
+                ordinal,
+              }),
+            );
+            return Array.from(
+              yield* runtime.events.pipe(
+                Stream.takeUntil((event) => event.type === "turn.terminal"),
+                Stream.runCollect,
+              ),
+            );
+          });
+        const retryTitles = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+          events.flatMap((event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "error" &&
+            event.turnItem.retry !== undefined
+              ? [event.turnItem.title]
+              : [],
+          );
+
+        const turn1Events = yield* runTurn(1);
+        const turn1Terminal = turn1Events.at(-1);
+        assert.equal(
+          turn1Terminal?.type === "turn.terminal" ? turn1Terminal.status : null,
+          "completed",
+        );
+        assert.deepEqual(promptRuntimes, [1, 2]);
+        assert.equal(watchedSessions[0], watchedSessions[1]);
+        assert.deepEqual(retryTitles(turn1Events), ["Provider retry", "Provider recovered"]);
+        assert.include(promptTexts[1] ?? "", "test prompt");
+        assert.include(promptTexts[1] ?? "", "<runtime_info>");
+
+        const turn2Events = yield* runTurn(2);
+        const turn2Terminal = turn2Events.at(-1);
+        if (turn2Terminal?.type !== "turn.terminal" || turn2Terminal.status !== "failed") {
+          return assert.fail("expected turn 2 to fail after one restart retry");
+        }
+        assert.deepEqual(turn2Terminal.failure, expired);
+        assert.equal(turn2Terminal.threadDisposition, "reusable");
+        assert.deepEqual(promptRuntimes, [1, 2, 2, 3]);
+
+        const turn3Events = yield* runTurn(3);
+        const turn3Terminal = turn3Events.at(-1);
+        assert.equal(
+          turn3Terminal?.type === "turn.terminal" ? turn3Terminal.status : null,
+          "completed",
+        );
+        assert.deepEqual(promptRuntimes, [1, 2, 2, 3, 4]);
+        assert.equal(new Set(watchedSessions).size, 1, "all turns stay on the same native session");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "proactively recycles aged or unhealthy idle runtimes before starting the next turn",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-runtime-recycle");
+        const threadId = ThreadId.make("thread-acp-runtime-recycle");
+        const promptRuntimes: Array<number> = [];
+        const resumedSessions: Array<string> = [];
+        let unhealthyPid: number | undefined;
+        const makeSyntheticRuntime = (runtimeOrdinal: number) => {
+          const pid = 1000 + runtimeOrdinal;
+          const sessionId = "session-recycle-1";
+          const startResult = {
+            sessionId,
+            initializeResult: {
+              protocolVersion: 1,
+              agentCapabilities: {
+                loadSession: true,
+                sessionCapabilities: { resume: {} },
+              },
+              authMethods: [],
+            },
+            sessionSetupResult: {},
+            modelConfigId: undefined,
+          } satisfies AcpSessionRuntime.AcpSessionRuntimeStartResult;
+          const runtime: AcpSessionRuntime.AcpSessionRuntime["Service"] = {
+            pid,
+            handleRequestPermission: () => Effect.void,
+            handleElicitation: () => Effect.void,
+            handleMcpConnect: () => Effect.void,
+            handleMcpMessage: () => Effect.void,
+            handleMcpDisconnect: () => Effect.void,
+            handleMcpNotification: () => Effect.void,
+            handleReadTextFile: () => Effect.void,
+            handleWriteTextFile: () => Effect.void,
+            handleCreateTerminal: () => Effect.void,
+            handleTerminalOutput: () => Effect.void,
+            handleTerminalWaitForExit: () => Effect.void,
+            handleTerminalKill: () => Effect.void,
+            handleTerminalRelease: () => Effect.void,
+            handleSessionUpdate: () => Effect.void,
+            handleElicitationComplete: () => Effect.void,
+            handleUnknownExtRequest: () => Effect.void,
+            handleUnknownExtNotification: () => Effect.void,
+            handleExtRequest: () => Effect.void,
+            handleExtNotification: () => Effect.void,
+            initialize: () => Effect.succeed(startResult.initializeResult),
+            start: () => Effect.succeed(startResult),
+            getEvents: () => Stream.empty,
+            drainEvents: Effect.void,
+            getModeState: Effect.undefined,
+            getConfigOptions: Effect.succeed([]),
+            configOptionChanges: Stream.empty,
+            loadSession: (id) =>
+              Effect.sync(() => {
+                resumedSessions.push(id);
+                return { ...startResult, sessionId: id };
+              }),
+            resumeSession: (id) =>
+              Effect.sync(() => {
+                resumedSessions.push(id);
+                return { ...startResult, sessionId: id };
+              }),
+            forkSession: () => Effect.die("unused"),
+            listSessions: () => Effect.succeed({ sessions: [] }),
+            closeSession: () => Effect.succeed({}),
+            deleteSession: () => Effect.succeed({}),
+            listProviders: Effect.succeed({ providers: [] }),
+            setProvider: () => Effect.succeed({}),
+            disableProvider: () => Effect.succeed({}),
+            logout: Effect.succeed({}),
+            prompt: (_payload, promptOptions) =>
+              Effect.gen(function* () {
+                if (promptOptions?.dispatched !== undefined) {
+                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                }
+                promptRuntimes.push(runtimeOrdinal);
+                return { stopReason: "end_turn" as const };
+              }),
+            cancel: Effect.void,
+            setMode: () => Effect.succeed({}),
+            setSessionModel: () => Effect.succeed({}),
+            setModel: () => Effect.void,
+            setConfigOption: () => Effect.succeed({ configOptions: [] }),
+            request: () => Effect.die("unused"),
+            notify: () => Effect.void,
+          };
+          return runtime;
+        };
+        let nextRuntime = 0;
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            maxRuntimeAge: "35 minutes",
+            isRuntimeUnhealthy: (runtime) => Effect.succeed(runtime.pid === unhealthyPid),
+            makeRuntime: () => Effect.sync(() => makeSyntheticRuntime(++nextRuntime)),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const session = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-recycle"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const runTurn = (ordinal: number) =>
+          Effect.gen(function* () {
+            yield* session.startTurn(
+              makeTurnInput({
+                threadId,
+                providerThread,
+                instanceId,
+                runtimePolicy,
+                now: yield* DateTime.now,
+                ordinal,
+              }),
+            );
+            const events = Array.from(
+              yield* session.events.pipe(
+                Stream.takeUntil((event) => event.type === "turn.terminal"),
+                Stream.runCollect,
+              ),
+            );
+            return events.at(-1);
+          });
+
+        // Turn 1 runs on runtime 1; turn 2 at 20 minutes stays on runtime 1.
+        assert.equal((yield* runTurn(1))?.type, "turn.terminal");
+        yield* TestClock.adjust("20 minutes");
+        assert.equal((yield* runTurn(2))?.type, "turn.terminal");
+        assert.deepEqual(promptRuntimes, [1, 1]);
+
+        // Crossing 35 minutes proactively recycles to runtime 2 and resumes the same session.
+        yield* TestClock.adjust("16 minutes");
+        assert.equal((yield* runTurn(3))?.type, "turn.terminal");
+        assert.deepEqual(promptRuntimes, [1, 1, 2]);
+        assert.deepEqual(resumedSessions, ["session-recycle-1"]);
+
+        // An unhealthy runtime (e.g. OAuth token expired) recycles immediately even before 35m.
+        unhealthyPid = 1002;
+        yield* TestClock.adjust("5 minutes");
+        assert.equal((yield* runTurn(4))?.type, "turn.terminal");
+        assert.deepEqual(promptRuntimes, [1, 1, 2, 3]);
+        assert.deepEqual(resumedSessions, ["session-recycle-1", "session-recycle-1"]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "recovers a stalled prompt early when isRuntimeUnhealthy reports an expired OAuth session",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-unhealthy-stall");
+        const threadId = ThreadId.make("thread-acp-unhealthy-stall");
+        const promptRuntimes: Array<number> = [];
+        const promptTexts: Array<string> = [];
+        const firstDispatched = yield* Deferred.make<void>();
+        let nextRuntime = 0;
+        let unhealthyPid: number | undefined;
+        const makeSyntheticRuntime = (runtimeOrdinal: number) => {
+          const pid = 2000 + runtimeOrdinal;
+          const sessionId = "session-stall-1";
+          const startResult = {
+            sessionId,
+            initializeResult: {
+              protocolVersion: 1,
+              agentCapabilities: {
+                loadSession: true,
+                sessionCapabilities: { resume: {} },
+              },
+              authMethods: [],
+            },
+            sessionSetupResult: {},
+            modelConfigId: undefined,
+          } satisfies AcpSessionRuntime.AcpSessionRuntimeStartResult;
+          const runtime: AcpSessionRuntime.AcpSessionRuntime["Service"] = {
+            pid,
+            handleRequestPermission: () => Effect.void,
+            handleElicitation: () => Effect.void,
+            handleMcpConnect: () => Effect.void,
+            handleMcpMessage: () => Effect.void,
+            handleMcpDisconnect: () => Effect.void,
+            handleMcpNotification: () => Effect.void,
+            handleReadTextFile: () => Effect.void,
+            handleWriteTextFile: () => Effect.void,
+            handleCreateTerminal: () => Effect.void,
+            handleTerminalOutput: () => Effect.void,
+            handleTerminalWaitForExit: () => Effect.void,
+            handleTerminalKill: () => Effect.void,
+            handleTerminalRelease: () => Effect.void,
+            handleSessionUpdate: () => Effect.void,
+            handleElicitationComplete: () => Effect.void,
+            handleUnknownExtRequest: () => Effect.void,
+            handleUnknownExtNotification: () => Effect.void,
+            handleExtRequest: () => Effect.void,
+            handleExtNotification: () => Effect.void,
+            initialize: () => Effect.succeed(startResult.initializeResult),
+            start: () => Effect.succeed(startResult),
+            getEvents: () => Stream.empty,
+            drainEvents: Effect.void,
+            getModeState: Effect.undefined,
+            getConfigOptions: Effect.succeed([]),
+            configOptionChanges: Stream.empty,
+            loadSession: (id) => Effect.succeed({ ...startResult, sessionId: id }),
+            resumeSession: (id) => Effect.succeed({ ...startResult, sessionId: id }),
+            forkSession: () => Effect.die("unused"),
+            listSessions: () => Effect.succeed({ sessions: [] }),
+            closeSession: () => Effect.succeed({}),
+            deleteSession: () => Effect.succeed({}),
+            listProviders: Effect.succeed({ providers: [] }),
+            setProvider: () => Effect.succeed({}),
+            disableProvider: () => Effect.succeed({}),
+            logout: Effect.succeed({}),
+            prompt: (payload, promptOptions) =>
+              Effect.gen(function* () {
+                if (promptOptions?.dispatched !== undefined) {
+                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                }
+                promptRuntimes.push(runtimeOrdinal);
+                promptTexts.push(
+                  payload.prompt
+                    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                    .join("\n"),
+                );
+                if (runtimeOrdinal === 1) {
+                  yield* Deferred.succeed(firstDispatched, undefined);
+                  return yield* Effect.never;
+                }
+                return { stopReason: "end_turn" as const };
+              }),
+            cancel: Effect.void,
+            setMode: () => Effect.succeed({}),
+            setSessionModel: () => Effect.succeed({}),
+            setModel: () => Effect.void,
+            setConfigOption: () => Effect.succeed({ configOptions: [] }),
+            request: () => Effect.die("unused"),
+            notify: () => Effect.void,
+          };
+          return runtime;
+        };
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            promptInactivityTimeout: "15 minutes",
+            isRuntimeUnhealthy: (runtime) => Effect.succeed(runtime.pid === unhealthyPid),
+            makeRuntime: () => Effect.sync(() => makeSyntheticRuntime(++nextRuntime)),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const session = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-unhealthy-stall"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* session.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 1,
+          }),
+        );
+        yield* Deferred.await(firstDispatched);
+        const terminalFiber = yield* session.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        // Let watchPromptInactivity wake from promptDispatched and register its first slice sleep.
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        // Runtime 1's OAuth session expires mid-turn; 1 minute of silence triggers early recovery.
+        unhealthyPid = 2001;
+        yield* TestClock.adjust("1 minute");
+        const events = Array.from(yield* Fiber.join(terminalFiber));
+        const terminal = events.at(-1);
+        assert.equal(terminal?.type === "turn.terminal" ? terminal.status : null, "completed");
+        assert.deepEqual(promptRuntimes, [1, 2]);
+        assert.include(promptTexts[1] ?? "", "continue");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("pairs responses to concurrent same-method requests in request order", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

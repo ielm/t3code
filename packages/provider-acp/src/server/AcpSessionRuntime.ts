@@ -1142,6 +1142,8 @@ export class AcpSessionRuntime extends Context.Service<
     readonly handleUnknownExtNotification: EffectAcpClient.AcpClient["Service"]["handleUnknownExtNotification"];
     readonly handleExtRequest: EffectAcpClient.AcpClient["Service"]["handleExtRequest"];
     readonly handleExtNotification: EffectAcpClient.AcpClient["Service"]["handleExtNotification"];
+    /** OS process ID of the live ACP agent child process, when spawned locally. */
+    readonly pid?: number;
     /** Reads capabilities without authentication, session creation, or MCP startup. */
     readonly initialize: () => Effect.Effect<
       EffectAcpSchema.InitializeResponse,
@@ -2698,6 +2700,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     handleUnknownExtNotification: acp.handleUnknownExtNotification,
     handleExtRequest: acp.handleExtRequest,
     handleExtNotification: acp.handleExtNotification,
+    pid: Number(child.pid),
     initialize: () => initialize,
     authenticate: (methodId) =>
       initialize.pipe(

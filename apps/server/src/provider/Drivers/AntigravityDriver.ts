@@ -694,6 +694,9 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       profileDirectory,
+      // agy 1.5 ADC/OAuth runtimes fail token refresh after 60m with `context canceled`; recycle
+      // idle runtimes early so new turns resume seamlessly on a fresh 1-hour access token.
+      ...(auth.apiKey ? {} : { maxRuntimeAge: "35 minutes" }),
       onSessionStarted: (started, cwd, session) =>
         provider
           .onSessionStarted(started, cwd, session)

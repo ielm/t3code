@@ -1171,6 +1171,7 @@ const decodeChildMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       sender: Schema.String,
+      timestamp: Schema.optional(Schema.String),
       content: Schema.optional(Schema.String),
       sourceMetadata: Schema.optional(
         Schema.Struct({
@@ -1463,45 +1464,99 @@ async function hasUnreadWakingInboxMessage(
   return false;
 }
 
-async function readLastTranscriptLine(
+async function readLastTranscriptSteps(
   profileRoot: string,
   sessionId: string,
-): Promise<Schema.Schema.Type<typeof TranscriptLine> | undefined> {
+): Promise<ReadonlyArray<Schema.Schema.Type<typeof TranscriptLine>>> {
   const transcript = await antigravityManagedPath(
     profileRoot,
     ["antigravity-acp", "brain", sessionId, ".system_generated", "logs", "transcript.jsonl"],
     "file",
   );
-  if (transcript === undefined) return undefined;
+  if (transcript === undefined) return [];
   const handle = await NodeFSP.open(
     transcript.path,
     NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
   );
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.size === 0) return undefined;
+    if (!stat.isFile() || stat.size === 0) return [];
     for (const byteCap of [PENDING_REPLY_TAIL_BYTES, TRANSCRIPT_BYTE_CAP]) {
       const start = Math.max(0, stat.size - byteCap);
       const buffer = Buffer.alloc(stat.size - start);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
-      let end = bytesRead;
-      while (end > 0 && (buffer[end - 1] === 0x0a || buffer[end - 1] === 0x0d)) {
-        end -= 1;
-      }
-      if (end === 0) {
-        if (start === 0) return undefined;
-        continue;
-      }
-      const trimmed = buffer.subarray(0, end);
-      const lastNewline = trimmed.lastIndexOf(0x0a);
-      if (lastNewline === -1 && start > 0) continue;
-      const line = trimmed.toString("utf8", lastNewline + 1);
-      return Option.getOrUndefined(decodeTranscriptLine(line));
+      const text = buffer.toString("utf8", 0, bytesRead);
+      const lines = text.split("\n");
+      const completeLines = start > 0 ? lines.slice(1) : lines;
+      const decoded = completeLines.flatMap((line) => {
+        const trimmed = line.trim();
+        if (trimmed.length === 0) return [];
+        const parsed = decodeTranscriptLine(trimmed);
+        return Option.isSome(parsed) ? [parsed.value] : [];
+      });
+      if (decoded.length > 0 || start === 0) return decoded;
     }
-    return undefined;
+    return [];
   } finally {
     await handle.close();
   }
+}
+
+async function readLastTranscriptLine(
+  profileRoot: string,
+  sessionId: string,
+): Promise<Schema.Schema.Type<typeof TranscriptLine> | undefined> {
+  return (await readLastTranscriptSteps(profileRoot, sessionId)).at(-1);
+}
+
+function parseTimestampMs(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = DateTime.make(value);
+  return Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : undefined;
+}
+
+/**
+ * True when a previously-reported child's transcript shows active work beyond sending a report
+ * (for example, a follow-up `SYSTEM_MESSAGE` or tool calls after `send_message`).
+ */
+function isChildTranscriptActiveAfterReport(
+  steps: ReadonlyArray<Schema.Schema.Type<typeof TranscriptLine>>,
+): boolean {
+  const relevant = steps.filter((step) => step.type !== "CHECKPOINT");
+  const last = relevant.at(-1);
+  if (last === undefined) return false;
+  const status = last.status?.trim().toUpperCase();
+  if (last.type === "ERROR_MESSAGE" || status === "CANCELLED" || status === "CANCELED") {
+    return false;
+  }
+  if (last.type === "SYSTEM_MESSAGE") {
+    return (
+      last.content === undefined ||
+      last.content.includes(`priority=${HIGH_PRIORITY_MESSAGE}`) ||
+      !last.content.includes(`priority=${LOW_PRIORITY_MESSAGE}`)
+    );
+  }
+  if (last.type === "PLANNER_RESPONSE") {
+    if (status !== "DONE") return true;
+    const calls = last.tool_calls ?? [];
+    if (calls.length === 0) return false;
+    return !calls.every((call) => call.name === "send_message");
+  }
+  if (last.type === "GENERIC") {
+    let index = relevant.length - 2;
+    while (index >= 0 && relevant[index]!.type === "GENERIC") {
+      index -= 1;
+    }
+    const previous = index >= 0 ? relevant[index] : undefined;
+    if (previous?.type === "PLANNER_RESPONSE") {
+      const calls = previous.tool_calls ?? [];
+      if (calls.length > 0 && calls.every((call) => call.name === "send_message")) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1604,26 +1659,71 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
           ? undefined
           : await listDetachedChildIds(profileRoot, input.rootSessionId);
       if (profileRoot === undefined || childIds === undefined) return [];
-      const reported = new Set(
-        (await readInbox(profileRoot, input.rootSessionId)).map((message) => message.sender),
-      );
+      const latestReportMsByChild = new Map<string, number | undefined>();
+      for (const message of await readInbox(profileRoot, input.rootSessionId)) {
+        const ts = parseTimestampMs(message.timestamp);
+        const existing = latestReportMsByChild.get(message.sender);
+        if (
+          !latestReportMsByChild.has(message.sender) ||
+          (ts !== undefined && (existing === undefined || ts > existing))
+        ) {
+          latestReportMsByChild.set(message.sender, ts);
+        }
+      }
       const swarmMembers = await readDiskSwarmMembersByConversationId(
         profileRoot,
         input.rootSessionId,
       );
       const atWork = new Set<string>();
       for (const childId of childIds) {
-        if (reported.has(childId)) continue;
         const swarmMember = swarmMembers.get(childId);
         if (swarmMember?.killed === true || swarmMember?.parked === true) continue;
         // `manage_subagents` kill only marks the record; a killed child never reports.
         const subagent = await readDetachedSubagent(profileRoot, input.rootSessionId, childId);
         if (subagent?.state === "SUBAGENT_STATE_KILLED") continue;
+        const childInbox = await readInbox(profileRoot, childId);
+        if (latestReportMsByChild.has(childId)) {
+          const hasUnreadWake = await hasUnreadWakingInboxMessage(profileRoot, childId);
+          if (!hasUnreadWake) {
+            const latestReportMs = latestReportMsByChild.get(childId);
+            const latestFollowUpMs = childInbox.reduce<number | undefined>((max, message) => {
+              if (
+                message.sender !== input.rootSessionId ||
+                detachedLaunchCall(message, input.rootSessionId) !== undefined
+              ) {
+                return max;
+              }
+              const ts = parseTimestampMs(message.timestamp);
+              return ts !== undefined && (max === undefined || ts > max) ? ts : max;
+            }, undefined);
+            const transcriptSteps = await readLastTranscriptSteps(profileRoot, childId);
+            if (transcriptSteps.length > 0) {
+              const lastStepMs = parseTimestampMs(transcriptSteps.at(-1)?.created_at);
+              const followUpAfterTranscript =
+                latestFollowUpMs !== undefined &&
+                latestReportMs !== undefined &&
+                latestFollowUpMs > latestReportMs &&
+                (lastStepMs === undefined || latestFollowUpMs > lastStepMs);
+              if (
+                !isChildTranscriptActiveAfterReport(transcriptSteps) &&
+                !followUpAfterTranscript
+              ) {
+                continue;
+              }
+            } else if (
+              latestFollowUpMs === undefined ||
+              latestReportMs === undefined ||
+              latestFollowUpMs <= latestReportMs
+            ) {
+              continue;
+            }
+          }
+        }
         const directTaskId = `swarm:${childId}`;
         if (input.toolCallIds.includes(directTaskId)) {
           atWork.add(directTaskId);
         }
-        for (const message of await readInbox(profileRoot, childId)) {
+        for (const message of childInbox) {
           const launch = detachedLaunchCall(message, input.rootSessionId);
           if (launch !== undefined && input.toolCallIds.includes(launch.id)) {
             atWork.add(launch.id);

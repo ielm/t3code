@@ -3268,6 +3268,142 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       }).pipe(Effect.provide(layerSession)),
   );
 
+  it.effect(
+    "resumes an idle detached subagent back to running and restarts transcript following when follow-up work wakes it",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-antigravity-resume-subagent-",
+        });
+        const records = (conversationId: string, kind: string) =>
+          path.join(profile, "antigravity-acp", "brain", conversationId, ".system_generated", kind);
+        const writeJson = (directory: string, name: string, value: unknown) =>
+          fileSystem
+            .makeDirectory(directory, { recursive: true })
+            .pipe(
+              Effect.andThen(
+                fileSystem.writeFileString(path.join(directory, name), JSON.stringify(value)),
+              ),
+            );
+        const writeTranscript = (lines: ReadonlyArray<Record<string, unknown>>) => {
+          const directory = records("child-1", "logs");
+          return fileSystem
+            .makeDirectory(directory, { recursive: true })
+            .pipe(
+              Effect.andThen(
+                fileSystem.writeFileString(
+                  path.join(directory, "transcript.jsonl"),
+                  `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`,
+                ),
+              ),
+            );
+        };
+
+        yield* writeJson(records("mock-session-1", "subagents"), "child-1.json", {
+          conversationId: "child-1",
+          subagentDescriptor: { role: "Auditor" },
+          state: "SUBAGENT_STATE_ALIVE",
+        });
+        yield* writeJson(records("child-1", "messages"), "launch.json", {
+          id: "launch",
+          sender: "mock-session-1",
+          timestamp: "2026-11-30T03:38:41Z",
+          content: "Audit Batch 5",
+          sourceMetadata: {
+            tool: { toolCall: { id: "call_research", name: "invoke_subagent" } },
+          },
+        });
+        yield* writeJson(records("mock-session-1", "messages"), "report-1.json", {
+          id: "report-1",
+          sender: "child-1",
+          timestamp: "2026-11-30T04:06:26Z",
+          content: "First report",
+        });
+        const initialSteps = [
+          {
+            step_index: 0,
+            type: "SYSTEM_MESSAGE",
+            status: "DONE",
+            created_at: "2026-11-30T03:38:41Z",
+            content: "Audit Batch 5",
+          },
+          {
+            step_index: 1,
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            created_at: "2026-11-30T04:06:26Z",
+            content: "Initial audit delivered.",
+          },
+        ];
+        yield* writeTranscript(initialSteps);
+
+        const { send, usage, startTurn, until } = yield* openSessionWithRunningCommand(
+          {},
+          profile,
+          { agentVersion: "1.5.11", holdsFirstPrompt: true },
+        );
+        yield* startTurn(1, false);
+        const idled = yield* until(
+          (event) => event.type === "subagent.updated" && event.subagent.status === "idle",
+        );
+        const childThreadId = idled.find((event) => event.type === "app_thread.created")?.appThread
+          .id;
+        assert.isDefined(childThreadId);
+
+        // Parent wakes the idle subagent with follow-up work; next usage_update resumes it live.
+        yield* writeTranscript([
+          ...initialSteps,
+          {
+            step_index: 2,
+            type: "SYSTEM_MESSAGE",
+            status: "DONE",
+            created_at: "2026-11-30T04:07:00Z",
+            content: "priority=MESSAGE_PRIORITY_HIGH Keep checking DOIs.",
+          },
+          {
+            step_index: 3,
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            created_at: "2026-11-30T04:07:01Z",
+            tool_calls: [{ name: "search_web", args: { query: '"DBSP DOI"' } }],
+          },
+        ]);
+        yield* send(usage);
+        const resumed = yield* until(
+          (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+        );
+        assert.equal(resumed.at(-1)?.type, "subagent.updated");
+
+        yield* TestClock.adjust("1 second");
+        const followUpTool = yield* until(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.threadId === childThreadId &&
+            event.turnItem.type === "web_search",
+        );
+        assert.isNotEmpty(followUpTool);
+
+        // Finish the follow-up; next usage_update idles the subagent again.
+        yield* writeTranscript([
+          ...initialSteps,
+          {
+            step_index: 4,
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            created_at: "2026-11-30T04:16:17Z",
+            content: "Final verified report delivered.",
+          },
+        ]);
+        yield* send(usage);
+        const reIdled = yield* until(
+          (event) => event.type === "subagent.updated" && event.subagent.status === "idle",
+        );
+        assert.equal(reIdled.at(-1)?.type, "subagent.updated");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
   it.effect("ends a continuation run whose replayed reply launched a subagent", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -3390,6 +3526,223 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
           "pending runtime request must be cancelled when the agent exits",
         );
         assert.deepEqual(yield* Fiber.join(question), { outcome: { outcome: "cancelled" } });
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "restarts and resumes a post-settle pending reply when agy's log reports an expired OAuth token",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-agy-oauth-wake-" });
+        const logs = path.join(profile, "antigravity-acp", "log");
+        const transcriptDir = path.join(
+          profile,
+          "antigravity-acp",
+          "brain",
+          "mock-session-1",
+          ".system_generated",
+          "logs",
+        );
+        yield* fileSystem.makeDirectory(logs, { recursive: true });
+        yield* fileSystem.makeDirectory(transcriptDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(transcriptDir, "transcript.jsonl"),
+          `${JSON.stringify({
+            step_index: 354,
+            type: "SYSTEM_MESSAGE",
+            status: "DONE",
+            content: "priority=MESSAGE_PRIORITY_HIGH task-349 finished",
+          })}\n`,
+        );
+
+        const instanceId = ProviderInstanceId.make("antigravity-oauth-wake-test");
+        const threadId = ThreadId.make("thread-antigravity-oauth-wake");
+        const promptPids: Array<number> = [];
+        const promptTexts: Array<string> = [];
+        const resumedSessions: Array<string> = [];
+        const firstSettled = yield* Deferred.make<void>();
+        let nextPid = 31428;
+        const makeSyntheticRuntime = () => {
+          const pid = nextPid++;
+          const sessionId = "mock-session-1";
+          const startResult = {
+            sessionId,
+            initializeResult: {
+              protocolVersion: 1,
+              agentCapabilities: {
+                loadSession: false,
+                sessionCapabilities: { resume: {} },
+              },
+              authMethods: [],
+            },
+            sessionSetupResult: {},
+            modelConfigId: undefined,
+          } satisfies AcpSessionRuntime.AcpSessionRuntimeStartResult;
+          const runtime: AcpSessionRuntime.AcpSessionRuntime["Service"] = {
+            pid,
+            handleRequestPermission: () => Effect.void,
+            handleElicitation: () => Effect.void,
+            handleMcpConnect: () => Effect.void,
+            handleMcpMessage: () => Effect.void,
+            handleMcpDisconnect: () => Effect.void,
+            handleMcpNotification: () => Effect.void,
+            handleReadTextFile: () => Effect.void,
+            handleWriteTextFile: () => Effect.void,
+            handleCreateTerminal: () => Effect.void,
+            handleTerminalOutput: () => Effect.void,
+            handleTerminalWaitForExit: () => Effect.void,
+            handleTerminalKill: () => Effect.void,
+            handleTerminalRelease: () => Effect.void,
+            handleSessionUpdate: () => Effect.void,
+            handleElicitationComplete: () => Effect.void,
+            handleUnknownExtRequest: () => Effect.void,
+            handleUnknownExtNotification: () => Effect.void,
+            handleExtRequest: () => Effect.void,
+            handleExtNotification: () => Effect.void,
+            initialize: () => Effect.succeed(startResult.initializeResult),
+            start: () => Effect.succeed(startResult),
+            getEvents: () => Stream.empty,
+            drainEvents: Effect.void,
+            getModeState: Effect.undefined,
+            getConfigOptions: Effect.succeed([
+              {
+                id: "model",
+                name: "Model",
+                type: "select",
+                currentValue: "gemini-test-low",
+                options: [{ value: "gemini-test-low", name: "Gemini Test" }],
+              },
+            ]),
+            configOptionChanges: Stream.empty,
+            loadSession: () => Effect.die("unused"),
+            resumeSession: (id) =>
+              Effect.sync(() => {
+                resumedSessions.push(id);
+                return { ...startResult, sessionId: id };
+              }),
+            forkSession: () => Effect.die("unused"),
+            listSessions: () => Effect.succeed({ sessions: [] }),
+            closeSession: () => Effect.succeed({}),
+            deleteSession: () => Effect.succeed({}),
+            listProviders: Effect.succeed({ providers: [] }),
+            setProvider: () => Effect.succeed({}),
+            disableProvider: () => Effect.succeed({}),
+            logout: Effect.succeed({}),
+            prompt: (payload, promptOptions) =>
+              Effect.gen(function* () {
+                if (promptOptions?.dispatched !== undefined) {
+                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                }
+                promptPids.push(pid);
+                promptTexts.push(
+                  payload.prompt
+                    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                    .join("\n"),
+                );
+                if (pid === 31428) {
+                  yield* Deferred.succeed(firstSettled, undefined);
+                  return {
+                    stopReason: "end_turn" as const,
+                    usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 },
+                  };
+                }
+                // After recovery, the fresh runtime answers the pending wake cleanly.
+                yield* fileSystem
+                  .writeFileString(
+                    path.join(transcriptDir, "transcript.jsonl"),
+                    `${JSON.stringify({
+                      step_index: 356,
+                      type: "PLANNER_RESPONSE",
+                      status: "DONE",
+                      content: "Picked up task-349 result.",
+                    })}\n`,
+                  )
+                  .pipe(Effect.orDie);
+                return {
+                  stopReason: "end_turn" as const,
+                  usage: { inputTokens: 110, outputTokens: 25, totalTokens: 135 },
+                };
+              }),
+            cancel: Effect.void,
+            setMode: () => Effect.succeed({}),
+            setSessionModel: () => Effect.succeed({}),
+            setModel: () => Effect.void,
+            setConfigOption: () => Effect.succeed({ configOptions: [] }),
+            request: () => Effect.die("unused"),
+            notify: () => Effect.void,
+          };
+          return runtime;
+        };
+
+        const scheduledFinalizes = yield* Queue.unbounded<Duration.Input>();
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          flavor: makeAntigravityAcpAdapterFlavor({
+            instanceId,
+            selfInvocation: yield* resolveSelfInvocation(),
+            makeRuntime: () => Effect.sync(makeSyntheticRuntime),
+            withProcess: (_stop, task) => task,
+            defaultModel: Effect.undefined,
+            profileDirectory: profile,
+            random: yield* SecureRandom.SecureRandom,
+            fileSystem,
+            path,
+            host: yield* ProviderHost.ProviderHost,
+          }),
+          testHooks: {
+            onDeferredFinalizeScheduled: (debounce) => Queue.offer(scheduledFinalizes, debounce),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "gemini-test-low" } as const;
+        const session = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-antigravity-oauth-wake"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* session.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* session.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            modelSelection,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal: 1,
+          }),
+        );
+        yield* Deferred.await(firstSettled);
+        assert.equal(yield* Queue.take(scheduledFinalizes), "2 minutes");
+        const terminalFiber = yield* session.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        // Simulate agy logging the expired ADC OAuth token 500ms after session/prompt settled.
+        yield* fileSystem.writeFileString(
+          path.join(logs, "acp-server-20261129_213411-31428.log"),
+          'E1129 22:34:29.389022 61 server.go:1667] Failed to get OAuth token: failed to compute token: Post "https://oauth2.googleapis.com/token": context canceled\n',
+        );
+        yield* TestClock.adjust("15 seconds");
+        const events = Array.from(yield* Fiber.join(terminalFiber));
+        const terminal = events.at(-1);
+        assert.equal(terminal?.type === "turn.terminal" && terminal.status, "completed");
+        assert.deepEqual(promptPids, [31428, 31429]);
+        assert.deepEqual(resumedSessions, ["mock-session-1"]);
+        assert.include(promptTexts[1] ?? "", "continue");
       }).pipe(Effect.provide(layerSession)),
   );
 });

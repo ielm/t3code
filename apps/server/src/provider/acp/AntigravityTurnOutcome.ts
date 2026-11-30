@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- node:sqlite and lstat read the native session log.
+// @effect-diagnostics nodeBuiltinImport:off -- node:sqlite and node:fs read the native session log.
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -13,14 +14,24 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 
+// CORTEX_STEP_TYPE_USER_INPUT: the prompt was stored before any model call.
+const USER_INPUT_STEP_TYPE = 14;
 // CORTEX_STEP_TYPE_ERROR_MESSAGE in the native trajectory.
 const ERROR_STEP_TYPE = 17;
 // CORTEX_STEP_TYPE_PLANNER_RESPONSE: the model answered within this turn.
 const PLANNER_RESPONSE_STEP_TYPE = 15;
+// CORTEX_STEP_TYPE_GENERIC: a tool step awaiting the next planner call.
+const GENERIC_STEP_TYPE = 132;
 // CORTEX_STEP_STATUS_DONE.
 const DONE_STEP_STATUS = 3;
 // The harness error text leads the payload; a Go stack trace follows it.
 const MAX_ERROR_PAYLOAD_BYTES = 16_384;
+// agy 1.5 binds its ADC oauth2.TokenSource to the authenticate RPC context, so once the initial
+// 1-hour access token expires every refresh in that process fails with `context canceled`.
+const OAUTH_CONTEXT_CANCELED =
+  /(?:Failed to get OAuth token:[^\n]*|oauth2\.googleapis\.com\/token\\?":\s*)context canceled/;
+const ACP_LOG_TAIL_BYTES = 32_768;
+const logSegments = ["antigravity-acp", "log"] as const;
 // The Go harness's rendering of a Google API error, as the agent's api_errors.py reads it.
 // Status is a gRPC code, or an HTTP status line such as "502 Bad Gateway". A message
 // stops at the next error, so each start scans its own span and the match stays linear.
@@ -204,23 +215,92 @@ function verificationErrorInfo(text: string) {
   return undefined;
 }
 
+interface TurnFailureContext {
+  readonly oauthExpired: boolean;
+  readonly hasUsage: boolean;
+  readonly isNativeSlashCommand: boolean;
+  readonly hasOutput: boolean;
+  readonly retired: boolean;
+}
+
 function turnFailure(
   stopReason: EffectAcpSchema.StopReason,
   step: LastStep | undefined,
   now: DateTime.Utc | undefined,
+  context: TurnFailureContext,
 ):
   | {
       readonly failure: OrchestrationV2ProviderFailure;
       readonly threadDisposition: "reusable" | "broken";
       readonly resumeWith?: string;
+      readonly restartRuntimeBeforeResume?: boolean;
     }
   | undefined {
   const errorText =
     step?.type === ERROR_STEP_TYPE
       ? new TextDecoder().decode(step.payload ?? new Uint8Array())
       : undefined;
-  // The agent maps only the SDK's QUOTA_EXHAUSTED stop reason to `refusal`.
-  if (errorText === undefined && stopReason !== "refusal") return undefined;
+  const completedPlannerReply =
+    step?.type === PLANNER_RESPONSE_STEP_TYPE && step.status === DONE_STEP_STATUS;
+  if (errorText === undefined && stopReason !== "refusal") {
+    if (context.oauthExpired && !completedPlannerReply) {
+      return {
+        failure: makeProviderFailure({
+          class: "provider_error",
+          message:
+            "Antigravity's OAuth session expired before it could finish this turn. Restarting Antigravity to continue.",
+          code: "OAUTH_TOKEN_EXPIRED",
+          retryable: true,
+        }),
+        threadDisposition: "reusable",
+        ...(step?.reachedModel === true ? { resumeWith: "continue" } : {}),
+        restartRuntimeBeforeResume: true,
+      };
+    }
+    if (
+      !context.retired &&
+      stopReason === "end_turn" &&
+      !context.isNativeSlashCommand &&
+      step?.type === GENERIC_STEP_TYPE &&
+      step.status === DONE_STEP_STATUS &&
+      step.reachedModel
+    ) {
+      return {
+        failure: makeProviderFailure({
+          class: "provider_error",
+          message:
+            "Antigravity stopped after a tool call before finishing its reply. Restarting Antigravity to continue.",
+          code: "ANTIGRAVITY_INCOMPLETE_TURN",
+          retryable: true,
+        }),
+        threadDisposition: "reusable",
+        resumeWith: "continue",
+        restartRuntimeBeforeResume: true,
+      };
+    }
+    if (
+      !context.retired &&
+      stopReason === "end_turn" &&
+      !context.hasUsage &&
+      !context.isNativeSlashCommand &&
+      !context.hasOutput &&
+      step?.type === USER_INPUT_STEP_TYPE &&
+      !step.reachedModel
+    ) {
+      return {
+        failure: makeProviderFailure({
+          class: "provider_error",
+          message:
+            "Antigravity stopped before answering this message. Restarting Antigravity to retry.",
+          code: "ANTIGRAVITY_EMPTY_TURN",
+          retryable: true,
+        }),
+        threadDisposition: "reusable",
+        restartRuntimeBeforeResume: true,
+      };
+    }
+    return undefined;
+  }
   const text = errorText ?? "";
   const apiError = API_ERROR.exec(text) ?? statusError(text);
   const reusable = (failure: OrchestrationV2ProviderFailure) =>
@@ -287,6 +367,48 @@ function turnFailure(
 const conversationSegments = ["antigravity-acp", "conversations"];
 
 /**
+ * True when this `agy acp` process's own log reports an OAuth token refresh canceled by a closed
+ * request context. Once hit (60 minutes after ADC `authenticate`), every later model call in that
+ * process silently aborts until the process is restarted.
+ */
+export const readAntigravityOAuthTokenExpired = Effect.fn(
+  "AntigravityTurnOutcome.readOAuthTokenExpired",
+)(function* (profileDirectory: string, pid: number | undefined) {
+  if (pid === undefined || !Number.isInteger(pid) || pid <= 0) return false;
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const root = await antigravityProfileRoot(profileDirectory);
+      if (root === undefined) return false;
+      const logDir = await antigravityManagedPath(root, logSegments, "directory");
+      if (logDir === undefined) return false;
+      const suffix = `-${pid}.log`;
+      const entries = (await NodeFSP.readdir(logDir.path))
+        .filter((entry) => entry.startsWith("acp-server-") && entry.endsWith(suffix))
+        .toSorted();
+      const latest = entries.at(-1);
+      if (latest === undefined) return false;
+      const logFile = await antigravityManagedPath(root, [...logSegments, latest], "file");
+      if (logFile === undefined) return false;
+      const handle = await NodeFSP.open(
+        logFile.path,
+        NodeFS.constants.O_RDONLY | (NodeFS.constants.O_NOFOLLOW ?? 0),
+      );
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size <= 0) return false;
+        const start = Math.max(0, stat.size - ACP_LOG_TAIL_BYTES);
+        const buffer = Buffer.alloc(stat.size - start);
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+        return OAUTH_CONTEXT_CANCELED.test(buffer.toString("utf8", 0, bytesRead));
+      } finally {
+        await handle.close();
+      }
+    },
+    catch: sessionLogError,
+  }).pipe(Effect.orElseSucceed(() => false));
+});
+
+/**
  * Antigravity reports an upstream API failure as a chat message and `end_turn`. Its
  * session log ends that turn with an error step, so the check reads only steps the
  * current prompt added, read-only, from this session's own unlinked database. Without
@@ -295,9 +417,27 @@ const conversationSegments = ["antigravity-acp", "conversations"];
 export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.watch")(function* (
   profileDirectory: string,
   sessionId: string,
+  runtime?: { readonly pid?: number },
 ) {
-  const typedOnly = (result: EffectAcpSchema.PromptResponse) =>
-    DateTime.now.pipe(Effect.map((now) => turnFailure(result.stopReason, undefined, now)));
+  const typedOnly = Effect.fn("AntigravityTurnOutcome.checkTyped")(function* (
+    result: EffectAcpSchema.PromptResponse,
+    options?: {
+      readonly retired?: boolean;
+      readonly isNativeSlashCommand?: boolean;
+      readonly hasOutput?: boolean;
+    },
+  ) {
+    const retired = options?.retired === true;
+    const now = retired ? undefined : yield* DateTime.now;
+    const oauthExpired = yield* readAntigravityOAuthTokenExpired(profileDirectory, runtime?.pid);
+    return turnFailure(result.stopReason, undefined, now, {
+      oauthExpired,
+      hasUsage: result.usage !== undefined,
+      isNativeSlashCommand: options?.isNativeSlashCommand === true,
+      hasOutput: options?.hasOutput === true,
+      retired,
+    });
+  });
   if (!NATIVE_SESSION_ID.test(sessionId)) return typedOnly;
   const segments = [...conversationSegments, `${sessionId}.db`];
   const before = yield* Effect.tryPromise({
@@ -336,7 +476,11 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   }
   return Effect.fn("AntigravityTurnOutcome.check")(function* (
     result: EffectAcpSchema.PromptResponse,
-    options?: { readonly retired?: boolean },
+    options?: {
+      readonly retired?: boolean;
+      readonly isNativeSlashCommand?: boolean;
+      readonly hasOutput?: boolean;
+    },
   ) {
     // The same file as before the prompt, or one this prompt created, still unlinked.
     const after = yield* Effect.tryPromise({
@@ -358,7 +502,14 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     // A retired prompt's check runs long after the error, so a relative delay has no anchor.
     const retired = options?.retired === true;
     const now = retired ? undefined : yield* DateTime.now;
-    const failure = turnFailure(result.stopReason, step, now);
+    const oauthExpired = yield* readAntigravityOAuthTokenExpired(profileDirectory, runtime?.pid);
+    const failure = turnFailure(result.stopReason, step, now, {
+      oauthExpired,
+      hasUsage: result.usage !== undefined,
+      isNativeSlashCommand: options?.isNativeSlashCommand === true,
+      hasOutput: options?.hasOutput === true,
+      retired,
+    });
     // The reply finished but session/prompt never answered.
     const finished =
       retired &&
