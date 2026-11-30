@@ -47,6 +47,23 @@ Open the latest release page: **https://github.com/ielm/t3code/releases/latest**
 
 ---
 
-## 4. Staying Up to Date
+## 4. Connect from Your Phone (iPhone or Android)
+
+You can use the regular **T3 Code** app from the App Store or Google Play to talk to Portal on your computer.
+
+1. _(Recommended for away-from-home access)_ Install **Tailscale** on your computer and phone and sign in to our family tailnet.
+2. In Portal on your computer, open **Settings → Sharing & access**.
+3. At the top under **Connect a phone**:
+   - Click **Turn on remote access** (Portal restarts once).
+   - Click **Show QR code** (automatically uses Tailscale when active, or home Wi-Fi).
+4. In the **T3 Code** app on your phone:
+   - Tap **Add environment** (or **Settings → Environments → `+`**), then **Scan QR code**.
+   - Scan the QR code on your computer and tap the **checkmark (`✓`)** in the top-right corner.
+
+_(Tip: Keep your computer awake with Portal running—or turn on **Settings → General → Background service**—so your phone can connect even when the Portal window is closed.)_
+
+---
+
+## 5. Staying Up to Date
 
 Portal checks for new releases automatically. When an update is ready, you'll see an update indicator in the app—click **Restart to update** to install it. (On Windows, click **More info → Run anyway** again if SmartScreen prompts.)

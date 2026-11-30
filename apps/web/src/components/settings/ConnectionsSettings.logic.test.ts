@@ -9,6 +9,7 @@ import {
   resolveAccessEnvironmentId,
   resolveCurrentOriginPairingUrl,
   resolveTailscaleServeBaseUrl,
+  selectPreferredPhoneEndpoint,
   selectQrEndpointOption,
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
@@ -185,6 +186,55 @@ describe("selectQrEndpointOption", () => {
     expect(selectQrEndpointOption(options, "tailscale-ip:gone", "nope")?.id).toBe(
       "tailscale-ip:http://100.84.12.7:4780",
     );
+  });
+
+  it("prefers Tailscale HTTPS then Tailscale IP over LAN when no default is chosen", () => {
+    const lanFirst = [
+      { id: "desktop-lan:1", preferenceKey: "desktop-core:lan:http", qrShareable: true },
+      { id: "tailscale-ip:1", preferenceKey: "tailscale:ip:http", qrShareable: true },
+      { id: "tailscale-magicdns:1", preferenceKey: "tailscale:magicdns:https", qrShareable: true },
+    ];
+    expect(selectQrEndpointOption(lanFirst, null, null)?.id).toBe("tailscale-magicdns:1");
+    expect(selectQrEndpointOption(lanFirst.slice(0, 2), null, null)?.id).toBe("tailscale-ip:1");
+  });
+});
+
+describe("selectPreferredPhoneEndpoint", () => {
+  const lan = createAdvertisedEndpoint({
+    id: "desktop-lan:http://192.168.1.42:3773",
+    label: "Local network",
+    provider: { id: "desktop-core", label: "Local", kind: "core", isAddon: false },
+    httpBaseUrl: "http://192.168.1.42:3773",
+    reachability: "lan",
+    source: "desktop-core",
+  });
+  const tsIp = createAdvertisedEndpoint({
+    id: "tailscale-ip:http://100.84.12.7:3773",
+    label: "Tailscale IP",
+    provider: { id: "tailscale", label: "Tailscale", kind: "private-network", isAddon: true },
+    httpBaseUrl: "http://100.84.12.7:3773",
+    reachability: "private-network",
+    source: "desktop-addon",
+  });
+  const tsHttps = createAdvertisedEndpoint({
+    id: "tailscale-magicdns:https://mom-mac.tail.ts.net/",
+    label: "Tailscale HTTPS",
+    provider: { id: "tailscale", label: "Tailscale", kind: "private-network", isAddon: true },
+    httpBaseUrl: "https://mom-mac.tail.ts.net/",
+    reachability: "private-network",
+    hostedHttpsCompatibility: "compatible",
+    source: "desktop-addon",
+  });
+  const tsHttpsUnavailable = { ...tsHttps, status: "unavailable" as const };
+
+  it("prefers available Tailscale HTTPS, then Tailscale IP, then LAN", () => {
+    expect(selectPreferredPhoneEndpoint([lan, tsIp, tsHttps])?.id).toBe(tsHttps.id);
+    expect(selectPreferredPhoneEndpoint([lan, tsIp, tsHttpsUnavailable])?.id).toBe(tsIp.id);
+    expect(selectPreferredPhoneEndpoint([lan, tsHttpsUnavailable])?.id).toBe(lan.id);
+  });
+
+  it("honors an explicit selection when shareable", () => {
+    expect(selectPreferredPhoneEndpoint([lan, tsIp, tsHttps], lan.id)?.id).toBe(lan.id);
   });
 });
 

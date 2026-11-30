@@ -150,8 +150,36 @@ export function selectQrEndpointOption<T extends QrEndpointOption>(
     (defaultPreferenceKey !== null
       ? options.find((option) => option.preferenceKey === defaultPreferenceKey)
       : undefined) ??
+    options.find(
+      (option) => option.qrShareable && option.preferenceKey === "tailscale:magicdns:https",
+    ) ??
+    options.find((option) => option.qrShareable && option.preferenceKey === "tailscale:ip:http") ??
     options.find((option) => option.qrShareable) ??
     options[0] ??
+    null
+  );
+}
+
+/** Picks the best QR-shareable endpoint for a phone: Tailscale HTTPS, Tailscale IP, other private/public, then LAN. */
+export function selectPreferredPhoneEndpoint(
+  endpoints: ReadonlyArray<AdvertisedEndpoint>,
+  selectedId: string | null = null,
+): AdvertisedEndpoint | null {
+  const shareable = endpoints.filter(isQrShareableEndpoint);
+  if (shareable.length === 0) return null;
+  if (selectedId !== null) {
+    const explicit = shareable.find((endpoint) => endpoint.id === selectedId);
+    if (explicit) return explicit;
+  }
+  return (
+    shareable.find(isTailscaleHttpsEndpoint) ??
+    shareable.find((endpoint) => endpoint.id.startsWith("tailscale-ip:")) ??
+    shareable.find(
+      (endpoint) =>
+        endpoint.reachability === "private-network" || endpoint.reachability === "public",
+    ) ??
+    shareable.find((endpoint) => endpoint.reachability === "lan") ??
+    shareable[0] ??
     null
   );
 }

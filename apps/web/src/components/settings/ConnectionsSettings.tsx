@@ -145,6 +145,7 @@ import {
   NetworkAccessDescription,
   PairingClientsList,
 } from "./AuthorizedClientsSettings";
+import { ConnectPhoneSection } from "./ConnectPhoneSection";
 import { ITEM_ROW_CLASSNAME } from "./itemRows";
 import {
   CloudLinkRow,
@@ -1296,6 +1297,34 @@ function ConnectionsSettingsContent({
       {accessEnvironmentPicker}
       {accessEnvironmentId !== null ? (
         <>
+          {canManageLocalBackend && desktopBridge && canWriteAccess ? (
+            <ConnectPhoneSection
+              environmentId={accessEnvironmentId}
+              networkAccessible={isLocalBackendNetworkAccessible}
+              isUpdatingNetworkAccess={isUpdatingDesktopServerExposure}
+              networkAccessReady={desktopServerExposureState !== null}
+              remoteClientsDenial={remoteClientsDenial}
+              endpoints={visibleDesktopAdvertisedEndpoints}
+              tailscaleHttpsEndpoint={tailscaleHttpsEndpoint}
+              isUpdatingTailscaleServe={isUpdatingTailscaleServe}
+              delegatableScopes={currentSessionScopes ?? []}
+              activePairingLinkIds={
+                canReadAccess && authAccessChanges.data?.type === "snapshot"
+                  ? new Set(visibleDesktopPairingLinks.map((link) => link.id))
+                  : null
+              }
+              clientSessionIds={
+                canReadAccess && authAccessChanges.data?.type === "snapshot"
+                  ? new Set(desktopClientSessions.map((session) => session.sessionId))
+                  : null
+              }
+              onEnableNetworkAccess={() =>
+                setPendingDesktopServerExposureMode("network-accessible")
+              }
+              onSetupTailscaleServe={handleStartTailscaleServeSetup}
+              onPairingLinkCreated={handlePairingLinkCreated}
+            />
+          ) : null}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={

@@ -495,4 +495,76 @@ describe("tailscale", () => {
       assert.deepEqual(killGraces, [500, 500, 500, 500]);
     });
   });
+
+  it.effect("falls back to Tailscale.app CLI on macOS when tailscale is not on PATH", () => {
+    const attempted: Array<string> = [];
+    const enoent = Object.assign(new Error("spawn tailscale ENOENT"), { code: "ENOENT" });
+    const layer = Layer.merge(
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          const binary = (command as unknown as { readonly command: string }).command;
+          attempted.push(binary);
+          if (binary === "tailscale") {
+            return Effect.fail(enoent as never);
+          }
+          if (binary === "/Applications/Tailscale.app/Contents/MacOS/Tailscale") {
+            return Effect.succeed(
+              mockHandle({
+                stdout:
+                  '{"BackendState":"Running","Self":{"DNSName":"mom-mac.tail.ts.net.","TailscaleIPs":["100.88.1.2"],"CapMap":{"https":null}}}',
+              }),
+            );
+          }
+          return Effect.fail(enoent as never);
+        }),
+      ),
+      Layer.succeed(HostProcess.Platform, "darwin"),
+    );
+
+    return Effect.gen(function* () {
+      const status = yield* readTailscaleStatus.pipe(Effect.provide(layer));
+      assert.equal(status.magicDnsName, "mom-mac.tail.ts.net");
+      assert.deepEqual(status.tailnetIpv4Addresses, ["100.88.1.2"]);
+      assert.isTrue(status.httpsServeEnabled);
+      assert.deepEqual(attempted, [
+        "tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+      ]);
+
+      attempted.length = 0;
+      yield* ensureTailscaleServe({ localPort: 3773 }).pipe(Effect.provide(layer));
+      assert.deepEqual(attempted, [
+        "tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        "tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+      ]);
+    });
+  });
+
+  it.effect("falls back to Program Files tailscale.exe on Windows when not on PATH", () => {
+    const attempted: Array<string> = [];
+    const notFound = { _tag: "PlatformError", reason: { _tag: "NotFound" } };
+    const layer = Layer.merge(
+      Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          const binary = (command as unknown as { readonly command: string }).command;
+          attempted.push(binary);
+          if (binary === "C:\\Program Files\\Tailscale\\tailscale.exe") {
+            return Effect.succeed(mockHandle({ stdout: tailscaleStatusJson }));
+          }
+          return Effect.fail(notFound as never);
+        }),
+      ),
+      Layer.succeed(HostProcess.Platform, "win32"),
+    );
+
+    return Effect.gen(function* () {
+      const status = yield* readTailscaleStatus.pipe(Effect.provide(layer));
+      assert.equal(status.magicDnsName, "desktop.tail.ts.net");
+      assert.deepEqual(attempted, ["tailscale.exe", "C:\\Program Files\\Tailscale\\tailscale.exe"]);
+    });
+  });
 });

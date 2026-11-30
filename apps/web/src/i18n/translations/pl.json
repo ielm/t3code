@@ -8337,6 +8337,101 @@
     }
   ],
   "220872060b083701": "Żadne urządzenie nie połączyło się jeszcze przez T3 Connect.",
+  "9244477078c6738a": "Could not copy pairing link",
+  "eab3c4ea8adc3795": "Failed to create pairing QR code.",
+  "207693d38e1e5009": "Home & away",
+  "b4faf03309df6ae5": "Same Wi-Fi only",
+  "adeedc6c6daed2a1": "Anywhere",
+  "4a6d1e38ecc17df6": "Private network",
+  "b5025d8aed992018": "Creating QR…",
+  "406d5875c5fd822a": "New QR code",
+  "3697af6cc598fa88": "Show QR code",
+  "2f7dfe00a0bd9d94": "Connect a phone",
+  "91c3efc5f29c8771": "Turn on remote access",
+  "64f222fe829b1c3c": "Tailscale detected on this computer",
+  "f8ebac2c7db96f07": "Local Wi-Fi network detected",
+  "10b111726d556128": "Tailscale HTTPS ready",
+  "216a84c31dcefc15": "Tailscale ready",
+  "5ecf274c2f06887f": "Home Wi-Fi ready",
+  "6f4d5f0f54fec8b9": "Phone pairing QR code",
+  "53295eb3b4e29df4": "Connection route for phone QR code",
+  "aa1b7206bd96c99c": "Pair the T3 Code mobile app in one scan",
+  "f15f92e4258b1e77": "Turn on remote access first (Portal restarts once), then scan a QR code over Tailscale or home Wi-Fi.",
+  "282567ad6d3ca736": "Turn on remote access",
+  "da352cc0eac7731a": [
+    "Works at home and away via ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "52f2014af0ba4819": [
+    "Works at home and away in the T3 Code phone app via",
+    " ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "48ef663520752192": "Works on the same Wi-Fi. Install and turn on Tailscale on this computer and your phone to connect from anywhere.",
+  "04bb13d3a2af1668": "Enable Tailscale HTTPS",
+  "7df16334613a6b5d": "Show QR code",
+  "e3de511ca338d9e8": "Phone paired and connected.",
+  "0c8848d5fe4647cc": "That QR code expired. Generate a fresh one to pair your phone.",
+  "a1e9de01a74f2cb4": "New QR code",
+  "3942872991730d0e": [
+    "Open the ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "T3 Code"
+    },
+    " app on your phone (make sure",
+    " ",
+    {
+      "t": "strong",
+      "i": 2,
+      "c": "Tailscale"
+    },
+    " is on if using Tailscale)."
+  ],
+  "a1fefe9216383079": [
+    "Tap ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Add environment"
+    },
+    " (or",
+    " ",
+    {
+      "t": "strong",
+      "i": 2,
+      "c": "Settings → Environments → +"
+    },
+    "), then",
+    " ",
+    {
+      "t": "strong",
+      "i": 3,
+      "c": "Scan QR code"
+    },
+    "."
+  ],
+  "c89afd0a9605fc7b": [
+    "Tap the ",
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "checkmark (✓)"
+    },
+    " in the top-right corner to finish."
+  ],
+  "d95c0ec500affcbd": "Hide",
   "0d644095a2e1392c": "Niepowodzenie",
   "e8c316fda5a3c260": "Nie sprawdzono",
   "8e9e5ccf8dc2cd0f": "API schowka jest niedostępne podczas kopiowania diagnostyki połączenia.",
