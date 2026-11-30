@@ -682,4 +682,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
       assert.deepEqual(harness.catalog(), ["previous-account-model"]);
     }),
   );
+
+  it.effect("reports a configuration-changed setup error after the auth scope closes", () =>
+    Effect.gen(function* () {
+      const authScope = yield* Scope.make();
+      const harness = yield* makeHarness().pipe(Scope.provide(authScope));
+      yield* Scope.close(authScope, Exit.void);
+      const error = yield* harness.auth
+        .withProcess(Effect.void, Effect.void)
+        .pipe(Effect.scoped, Effect.flip);
+      assert.equal(error._tag, "ProviderSetupError");
+      assert.include(error.detail, "settings or sign-in changed");
+      assert.notInclude(error.detail, "in progress");
+    }),
+  );
 });

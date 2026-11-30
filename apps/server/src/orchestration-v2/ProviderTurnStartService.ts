@@ -5,6 +5,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import {
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  ProviderSetupError,
   latestProviderTurnForAttempt,
   withMessageSenderNote,
   type CheckpointId,
@@ -47,6 +48,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import { isAntigravitySignInRequiredError } from "../provider/antigravityAuthSupport.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   makeRestoreMissingWorktree,
@@ -247,6 +249,7 @@ const isProviderAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapte
 const isProviderAdapterOpenSessionError = Schema.is(
   ProviderAdapter.ProviderAdapterOpenSessionError,
 );
+const isProviderSetupError = Schema.is(ProviderSetupError);
 
 /**
  * Claude refuses these before it reads the prompt: replacing a process running background work,
@@ -284,10 +287,28 @@ const NATIVE_SESSION_LOAD_METHODS: ReadonlySet<unknown> = new Set([
   "session/resume",
 ]);
 
+const PRE_SESSION_LOAD_ACP_METHODS: ReadonlySet<unknown> = new Set(["initialize", "authenticate"]);
+
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
+const signInRequired = (error: unknown): boolean =>
+  (isProviderAdapterOpenSessionError(error) && error.requiresSignIn === true) ||
+  isAntigravitySignInRequiredError(error) ||
+  (isAcpRequestError(error) && (error.method === "authenticate" || error.code === -32000)) ||
+  (Predicate.hasProperty(error, "cause") && signInRequired(error.cause));
+
+// Setup, sign-in, or handshake failures stopped before the provider inspected the native session,
+// so abandoning it and rewriting history into a fresh session would discard intact context.
+const resumeBlockedBeforeSessionLoad = (error: unknown): boolean =>
+  isProviderSetupError(error) ||
+  signInRequired(error) ||
+  (isAcpRequestError(error) && PRE_SESSION_LOAD_ACP_METHODS.has(error.method)) ||
+  (Predicate.hasProperty(error, "cause") && resumeBlockedBeforeSessionLoad(error.cause));
+
 const nativeSessionLoadFailed = (error: unknown): boolean =>
-  (isAcpRequestError(error) && NATIVE_SESSION_LOAD_METHODS.has(error.method)) ||
+  (isAcpRequestError(error) &&
+    NATIVE_SESSION_LOAD_METHODS.has(error.method) &&
+    error.code !== -32000) ||
   (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(error.cause));
 
 /**
@@ -1176,11 +1197,7 @@ export const layer: Layer.Layer<
       );
       if (sessionResult._tag === "Failure") {
         const failure = sessionResult.failure;
-        const requiresSignIn =
-          "cause" in failure &&
-          isProviderAdapterOpenSessionError(failure.cause) &&
-          failure.cause.requiresSignIn === true;
-        if (input.willRetry === true && !requiresSignIn) return yield* failure;
+        if (input.willRetry === true && !signInRequired(failure)) return yield* failure;
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
@@ -1309,7 +1326,11 @@ export const layer: Layer.Layer<
       ) {
         const loaded = yield* Effect.result(load);
         if (loaded._tag === "Success") return loaded.success;
-        if (input.willRetry === true && !outcomeUnknown(loaded.failure)) {
+        if (
+          input.willRetry === true &&
+          !outcomeUnknown(loaded.failure) &&
+          !signInRequired(loaded.failure)
+        ) {
           return yield* loaded.failure;
         }
         yield* settleStartFailure({
@@ -2116,12 +2137,13 @@ export const layer: Layer.Layer<
         resumedHandoffContext = undefined;
         resumedRetryHandoff = undefined;
         if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
-        // Another client is still writing to the native thread, or the provider may have
-        // resumed it without answering. A fresh session would split the conversation.
+        // Another client is still writing to the native thread, the provider may have resumed it
+        // without answering, or setup/auth failed before the native session was inspected.
         if (
           resumed._tag === "Failure" &&
           (resumed.failure._tag === "ProviderAdapterThreadInUseError" ||
-            outcomeUnknown(resumed.failure))
+            outcomeUnknown(resumed.failure) ||
+            resumeBlockedBeforeSessionLoad(resumed.failure))
         ) {
           return yield* loadFromProvider(Effect.fail(resumed.failure));
         }
@@ -2535,7 +2557,9 @@ export const layer: Layer.Layer<
           yield* operation.pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
-              refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
+              refusedBeforePrompt(error) ||
+              nativeSessionLoadFailed(error) ||
+              resumeBlockedBeforeSessionLoad(error)
                 ? delivery.unsent.pipe(
                     Effect.catchCause(() =>
                       Effect.logWarning("Failed to restore unsent context handoffs", {
@@ -2606,6 +2630,7 @@ export const layer: Layer.Layer<
             resumeFellBack ||
             !nativeSessionLoadFailed(error) ||
             outcomeUnknown(error) ||
+            resumeBlockedBeforeSessionLoad(error) ||
             !(yield* isCurrentAttemptInStatus("running")) ||
             (yield* hasPendingWork(runningProviderThread))
           )

@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
@@ -55,6 +56,10 @@ export interface ProviderAdapterRegistryV2Shape {
     },
     ProviderAdapterRegistryV2Error
   >;
+  readonly getInstanceRevision?: (
+    instanceId: ProviderInstanceId,
+  ) => Effect.Effect<object | undefined>;
+  readonly streamChanges?: Stream.Stream<void>;
 }
 
 export class ProviderAdapterRegistryV2 extends Context.Service<
@@ -174,6 +179,14 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
           capabilities,
         };
       }),
+      getInstanceRevision: Effect.fn("ProviderAdapterRegistryV2.getInstanceRevision")(
+        function (instanceId) {
+          return instances
+            .getInstance(instanceId)
+            .pipe(Effect.map((instance) => instance?.orchestrationAdapter));
+        },
+      ),
+      streamChanges: instances.streamChanges,
     });
   }),
 );

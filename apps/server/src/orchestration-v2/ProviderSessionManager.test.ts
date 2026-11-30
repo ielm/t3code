@@ -692,6 +692,8 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
+  readonly instanceRevisionRef?: Ref.Ref<object | undefined>;
+  readonly registryChanges?: Stream.Stream<void>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -745,7 +747,37 @@ function layerTest(input: {
       ...(input.eventStreamsEnded === undefined
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
-    }).pipe(Effect.map(ProviderAdapterRegistry.layerSingle)),
+    }).pipe(
+      Effect.map((adapter) =>
+        input.instanceRevisionRef === undefined && input.registryChanges === undefined
+          ? ProviderAdapterRegistry.layerSingle(adapter)
+          : Layer.succeed(
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+                get: (instanceId) =>
+                  instanceId === adapter.instanceId
+                    ? Effect.succeed(adapter)
+                    : Effect.fail(
+                        new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({
+                          instanceId,
+                        }),
+                      ),
+                list: () => Effect.succeed([adapter.instanceId]),
+                ...(input.instanceRevisionRef === undefined
+                  ? {}
+                  : {
+                      getInstanceRevision: (instanceId) =>
+                        instanceId === adapter.instanceId
+                          ? Ref.get(input.instanceRevisionRef!)
+                          : Effect.undefined,
+                    }),
+                ...(input.registryChanges === undefined
+                  ? {}
+                  : { streamChanges: input.registryChanges }),
+              }),
+            ),
+      ),
+    ),
   );
   const layerConfiguredMcpRegistry =
     input.pauseResolve === undefined
@@ -6473,4 +6505,98 @@ it.effect("ProviderSessionManagerV2 gives a delegated child its project's device
     });
     assert.isTrue(child?.capabilities?.has("device"));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 releases and reopens live sessions when a provider instance is rebuilt",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const revision1 = { rev: 1 };
+      const revision2 = { rev: 2 };
+      const revision3 = { rev: 3 };
+      const instanceRevisionRef = yield* Ref.make<object | undefined>(revision1);
+      const registryChanges = yield* Queue.unbounded<void>();
+      const releaseRecorded = yield* Deferred.make<void>();
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-instance-rebuild",
+        });
+        const threadId = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-instance-rebuild-thread",
+          projectId,
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+
+        const first = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        assert.equal((yield* Ref.get(state)).closeCount, 0);
+
+        // Same instance revision keeps the existing session open.
+        yield* Queue.offer(registryChanges, undefined);
+        const stillLive = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.strictEqual(stillLive, first);
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+
+        // Instance rebuild detected proactively via streamChanges releases the stale session.
+        yield* Ref.set(instanceRevisionRef, revision2);
+        yield* Queue.offer(registryChanges, undefined);
+        yield* Deferred.await(releaseRecorded);
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+
+        const second = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.notStrictEqual(second, first);
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+
+        // Even before streamChanges fires, open() releases and reopens if the revision changed.
+        yield* Ref.set(instanceRevisionRef, revision3);
+        const third = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.notStrictEqual(third, second);
+        assert.equal((yield* Ref.get(state)).openCount, 3);
+        assert.equal((yield* Ref.get(state)).closeCount, 2);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            instanceRevisionRef,
+            registryChanges: Stream.fromQueue(registryChanges),
+            releaseRecorded,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
 );

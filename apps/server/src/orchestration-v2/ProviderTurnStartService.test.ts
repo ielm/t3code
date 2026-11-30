@@ -46,6 +46,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
@@ -3540,6 +3541,74 @@ effectIt.effect("fails the run instead of replacing a native thread another clie
       },
     ]);
   }),
+);
+
+effectIt.effect(
+  "preserves the native thread when resume fails before session load with a setup error",
+  () =>
+    Effect.gen(function* () {
+      const detail =
+        "Antigravity settings or sign-in changed. Retry to start with the updated configuration.";
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        resumeFailure: new ProviderAdapter.ProviderAdapterResumeThreadError({
+          driver: ProviderDriverKind.make("antigravity"),
+          providerSessionId: ProviderSessionId.make("session-resume-setup"),
+          providerThreadId: ProviderThreadId.make("new-provider-thread"),
+          cause: new ProviderSetupError({
+            instanceId: ProviderInstanceId.make("antigravity"),
+            operation: "startProcess",
+            detail,
+          }),
+        }),
+      });
+
+      const exit = yield* Effect.exit(harness.start);
+
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+      expect(exit._tag).toBe("Success");
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      const projection = harness.projection();
+      expect(projection.providerThreads.at(-1)?.nativeThreadRef?.nativeId).toBe(
+        "native-resume-thread",
+      );
+      expect(projection.providerThreads.at(-1)?.status).not.toBe("error");
+      expect(projection.contextHandoffs).toEqual([]);
+      expect(projection.runs.at(-1)).toMatchObject({ status: "failed", startedAt: null });
+    }),
+);
+
+effectIt.effect(
+  "preserves the native thread without retrying when resume fails with ACP authentication required",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        resumeFailure: new ProviderAdapter.ProviderAdapterResumeThreadError({
+          driver: ProviderDriverKind.make("antigravity"),
+          providerSessionId: ProviderSessionId.make("session-resume-auth"),
+          providerThreadId: ProviderThreadId.make("new-provider-thread"),
+          cause: new EffectAcpErrors.AcpRequestError({
+            method: "authenticate",
+            code: -32000,
+            errorMessage: "Authentication required",
+          }),
+        }),
+      });
+
+      const exit = yield* Effect.exit(harness.startWithRetry);
+
+      expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+      expect(exit._tag).toBe("Success");
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      const projection = harness.projection();
+      expect(projection.providerThreads.at(-1)?.nativeThreadRef?.nativeId).toBe(
+        "native-resume-thread",
+      );
+      expect(projection.providerThreads.at(-1)?.status).not.toBe("error");
+      expect(projection.contextHandoffs).toEqual([]);
+      expect(projection.runs.at(-1)).toMatchObject({ status: "failed", startedAt: null });
+    }),
 );
 
 effectIt.effect("does not mistake a failed state read for a superseded run", () =>
