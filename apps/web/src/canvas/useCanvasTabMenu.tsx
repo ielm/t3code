@@ -64,16 +64,10 @@ const confirmOverwrite = async (target: {
   (await readLocalApi()?.dialogs.confirm(
     target.to === "personal"
       ? m(
-          msg(
-            'Replace the saved canvas "{name}"?\nA canvas with that name is already in your personal library.',
-            { name: target.name },
-          ),
+          msg`Replace the saved canvas "${{ name: target.name }}"?\nA canvas with that name is already in your personal library.`,
         )
       : m(
-          msg(
-            'Replace the saved canvas "{name}"?\nA canvas with that name is already in the project library.',
-            { name: target.name },
-          ),
+          msg`Replace the saved canvas "${{ name: target.name }}"?\nA canvas with that name is already in the project library.`,
         ),
     { variant: "destructive" },
   )) === true;
@@ -211,7 +205,7 @@ function CanvasSaveAsDialog(props: {
                 />
               </Label>
               <ToggleGroup
-                aria-label={gt("Library", { $context: "which saved canvas library" })}
+                aria-label={gt({ context: "which saved canvas library" })`Library`}
                 className="w-full *:flex-1"
                 value={[to]}
                 onValueChange={(next) => {

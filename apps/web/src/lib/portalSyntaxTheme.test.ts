@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyThemeColorPreview, applyThemePalette, getDefaultThemeColors } from "../themePalette";
+import { applyThemeColorPreview, applyThemePalette, getStandardThemeColors } from "../themePalette";
 import { getAppliedThemeId } from "./appliedTheme";
 import { DIFF_THEME_NAMES, resolveDiffThemeName } from "./diffRendering";
 import { portalSyntaxThemeName, zedThemeOf } from "./portalSyntaxTheme";
@@ -26,7 +26,7 @@ describe("Portal syntax themes", () => {
 
     await loadPortalTheme("nord");
     applyThemePalette("nord", "light");
-    applyThemeColorPreview(getDefaultThemeColors("light"), "light");
+    applyThemeColorPreview(getStandardThemeColors("light"), "light", undefined);
     expect(resolveDiffThemeName("light")).toBe(DIFF_THEME_NAMES.light);
   });
 

@@ -17,6 +17,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   const targetArch = ["ia32", "x64", "armv7l", "arm64", "universal"][arch];
   const runsWithRosetta =
+    process.env.T3CODE_SKIP_ROSETTA_COMPILE_CACHE !== "true" &&
     electronPlatformName === "darwin" &&
     process.platform === "darwin" &&
     process.arch === "arm64" &&

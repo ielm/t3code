@@ -10,7 +10,7 @@ import {
   type CanvasSnapshot,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import type { StackedThreadToastOptions } from "~/components/ui/toastHelpers";
 import { m } from "~/i18n/messages";
@@ -22,9 +22,9 @@ const CANVAS_NAME_MAX_LENGTH = 64;
 export const isCanvasName = Schema.is(CanvasName);
 
 /** Marked messages; resolve one where it renders. */
-export const CANVAS_LIBRARY_SCOPE_LABELS: Readonly<Record<CanvasLibraryScope, string>> = {
-  project: msg("Project", { $context: "a canvas library shared with the project" }),
-  personal: msg("Personal", { $context: "a canvas library of the user's own" }),
+export const CANVAS_LIBRARY_SCOPE_LABELS: Readonly<Record<CanvasLibraryScope, string | Msg>> = {
+  project: msg({ context: "a canvas library shared with the project" })`Project`,
+  personal: msg({ context: "a canvas library of the user's own" })`Personal`,
 };
 
 /** Why a typed name cannot be a canvas folder name, or `null` when it can. */

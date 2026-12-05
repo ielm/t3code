@@ -197,7 +197,7 @@ function ThreadCanvasLauncherGroup(props: {
   }
 
   return (
-    <section aria-label={gt("Canvases")} className="mt-4 flex flex-col gap-0.5">
+    <section aria-label={gt`Canvases`} className="mt-4 flex flex-col gap-0.5">
       <h4 className="px-2.5 pb-1 font-medium text-muted-foreground text-xs">
         <T>Canvases</T>
       </h4>
@@ -215,8 +215,8 @@ function ThreadCanvasLauncherGroup(props: {
       {saved.map((item) => {
         const removeLabel =
           item.entry.scope === "personal"
-            ? gt("Remove {title} from your personal library", { title: item.entry.title })
-            : gt("Remove {title} from the project library", { title: item.entry.title });
+            ? gt`Remove ${{ title: item.entry.title }} from your personal library`
+            : gt`Remove ${{ title: item.entry.title }} from the project library`;
         return (
           <div key={libraryKey(item.entry)} className="flex items-center gap-1">
             <button

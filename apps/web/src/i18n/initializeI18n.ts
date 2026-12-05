@@ -1,4 +1,4 @@
-import { initializeGTSPA } from "gt-react";
+import { initializeGT } from "gt-react";
 import portalEnCatalog from "virtual:portal-en-catalog";
 
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
@@ -14,15 +14,11 @@ async function loadTranslations(locale: string): Promise<unknown> {
   return rebrandCatalog(module.default);
 }
 
-/** Sets up GT's singletons. `onLocaleRequest` receives GT's own locale changes. */
-export function initializeI18n(onLocaleRequest: (locale: string) => void): void {
-  void initializeGTSPA({
+/** Sets up GT's singletons. `<I18nProvider>` names the locale and GT loads its catalog. */
+export function initializeI18n(): void {
+  initializeGT({
     defaultLocale: SOURCE_LOCALE_SENTINEL,
     locales: [...SUPPORTED_LOCALES],
-    locale: DEFAULT_LOCALE,
     loadTranslations,
-    // GT's default drops a catalog from its cache after 60 s; call-time `m()` reads that cache.
-    cacheExpiryTime: null,
-    _reload: (state) => onLocaleRequest(state.locale),
   });
 }

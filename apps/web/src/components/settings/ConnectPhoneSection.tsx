@@ -94,7 +94,7 @@ export function ConnectPhoneSection({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy pairing link"),
+          title: gt`Could not copy pairing link`,
           description: error.message,
         }),
       );
@@ -145,7 +145,7 @@ export function ConnectPhoneSection({
     setCreateError(null);
     const result = await createPairingCredential({
       environmentId,
-      input: { label: gt("Phone"), scopes: standardScopes },
+      input: { label: gt`Phone`, scopes: standardScopes },
     });
     if (result._tag === "Success") {
       onPairingLinkCreated(result.value);
@@ -160,7 +160,7 @@ export function ConnectPhoneSection({
       const message =
         error instanceof Error
           ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-          : gt("Failed to create pairing QR code.");
+          : gt`Failed to create pairing QR code.`;
       setCreateError(message);
     }
     setIsCreating(false);
@@ -168,15 +168,15 @@ export function ConnectPhoneSection({
 
   const describeEndpointReach = (endpoint: AdvertisedEndpoint) => {
     if (isTailscaleHttpsEndpoint(endpoint) || endpoint.id.startsWith("tailscale-ip:")) {
-      return gt("Home & away");
+      return gt`Home & away`;
     }
     if (endpoint.reachability === "lan") {
-      return gt("Same Wi-Fi only");
+      return gt`Same Wi-Fi only`;
     }
     if (endpoint.reachability === "public") {
-      return gt("Anywhere");
+      return gt`Anywhere`;
     }
-    return gt("Private network");
+    return gt`Private network`;
   };
 
   const showQrButton = (
@@ -187,16 +187,16 @@ export function ConnectPhoneSection({
     >
       <QrCodeIcon aria-hidden className="size-3.5" />
       {isCreating
-        ? gt("Creating QR…")
+        ? gt`Creating QR…`
         : activePairing !== null && !isRedeemed && !isExpired
-          ? gt("New QR code")
-          : gt("Show QR code")}
+          ? gt`New QR code`
+          : gt`Show QR code`}
     </Button>
   );
 
   return (
     <SettingsSection
-      title={gt("Connect a phone")}
+      title={gt`Connect a phone`}
       icon={<SmartphoneIcon aria-hidden className="size-4" />}
     >
       <div className="space-y-4 px-3 py-3.5 sm:px-4">
@@ -226,7 +226,7 @@ export function ConnectPhoneSection({
                   disabled={!networkAccessReady || isUpdatingNetworkAccess}
                   onClick={onEnableNetworkAccess}
                 >
-                  {isUpdatingNetworkAccess ? gt("Enabling…") : gt("Turn on remote access")}
+                  {isUpdatingNetworkAccess ? gt`Enabling…` : gt`Turn on remote access`}
                 </Button>
               )}
             </div>
@@ -239,17 +239,17 @@ export function ConnectPhoneSection({
                   <ConnectionStatusDot
                     tooltipText={
                       hasTailscale
-                        ? gt("Tailscale detected on this computer")
-                        : gt("Local Wi-Fi network detected")
+                        ? gt`Tailscale detected on this computer`
+                        : gt`Local Wi-Fi network detected`
                     }
                     dotClassName={hasTailscale ? "bg-success" : "bg-warning"}
                   />
                   <p className="text-sm font-medium text-foreground">
                     {tailscaleHttpsAvailable
-                      ? gt("Tailscale HTTPS ready")
+                      ? gt`Tailscale HTTPS ready`
                       : tailscaleIpEndpoint !== null
-                        ? gt("Tailscale ready")
-                        : gt("Home Wi-Fi ready")}
+                        ? gt`Tailscale ready`
+                        : gt`Home Wi-Fi ready`}
                   </p>
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
@@ -333,7 +333,7 @@ export function ConnectPhoneSection({
                     size={168}
                     level="M"
                     marginSize={1}
-                    title={gt("Phone pairing QR code")}
+                    title={gt`Phone pairing QR code`}
                   />
                 </div>
                 <div className="min-w-0 flex-1 space-y-3">
@@ -362,7 +362,7 @@ export function ConnectPhoneSection({
                     <div
                       className="flex flex-wrap gap-1.5"
                       role="radiogroup"
-                      aria-label={gt("Connection route for phone QR code")}
+                      aria-label={gt`Connection route for phone QR code`}
                     >
                       {shareableEndpoints.map((endpoint) => {
                         const isSelected = endpoint.id === selectedEndpoint.id;
@@ -401,7 +401,7 @@ export function ConnectPhoneSection({
                       ) : (
                         <CopyIcon aria-hidden className="size-3" />
                       )}
-                      {isCopied ? gt("Copied") : gt("Copy link")}
+                      {isCopied ? gt`Copied` : gt`Copy link`}
                     </Button>
                     <Button size="xs" variant="ghost" onClick={() => setActivePairing(null)}>
                       <T>Hide</T>

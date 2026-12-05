@@ -265,6 +265,7 @@ const make = Effect.gen(function* () {
           }),
           width: input.width,
           appearance: input.appearance,
+          localImages: false,
           serve,
           settleExpression: "window.t3CanvasSettled",
         })

@@ -470,6 +470,8 @@ const buildMacArchitecture = Effect.fn("releasePortalMac.buildMacArchitecture")(
     APPLE_API_KEY_ID: input.signing.appleApiKeyId,
     APPLE_API_ISSUER: input.signing.appleApiIssuer,
     T3CODE_DESKTOP_UPDATE_REPOSITORY: input.signing.updateRepository,
+    // Avoid spawning the staged x64 binary under Rosetta on Apple Silicon hosts (triggers macOS Rosetta alerts).
+    T3CODE_SKIP_ROSETTA_COMPILE_CACHE: "true",
     // Keep temp paths outside hidden `.t3` directories that can trip asar unpack globs.
     TMPDIR: "/tmp",
   };

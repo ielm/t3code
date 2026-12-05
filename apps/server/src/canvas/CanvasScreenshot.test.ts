@@ -21,6 +21,7 @@ import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as ServerConfig from "../config.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { HtmlRenderBrowserError } from "../htmlRender/headlessChrome.ts";
+import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as CanvasFunctions from "./CanvasFunctions.ts";
 import * as CanvasHttp from "./CanvasHttp.ts";
@@ -409,6 +410,7 @@ describe("CanvasScreenshot", () => {
           ),
         ),
         Layer.provide(McpProviderSessions.layer),
+        Layer.provide(ThreadViewers.layer),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-canvas-screenshot-" })),
         Layer.provide(NodeServices.layer),
       );

@@ -14,10 +14,16 @@ function rebrandCatalogValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(rebrandCatalogValue);
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if (record.t === "code") return record;
+    if (record.t === "code" || "v" in record) return record;
     const next: Record<string, unknown> = {};
+    if ("t" in record) {
+      for (const [key, entry] of Object.entries(record)) {
+        next[key] = key === "c" ? rebrandCatalogValue(entry) : entry;
+      }
+      return next;
+    }
     for (const [key, entry] of Object.entries(record)) {
-      next[key] = key === "c" ? rebrandCatalogValue(entry) : entry;
+      next[key] = rebrandCatalogValue(entry);
     }
     return next;
   }

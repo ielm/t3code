@@ -99,8 +99,8 @@ function CanvasFunctionsNotice(props: {
               <li key={declared.name}>
                 <code className="font-mono">{declared.name}</code>{" "}
                 {declared.kind === "read"
-                  ? gt("(read: runs whenever the page asks)")
-                  : gt("(change: runs when you click or press a key in the canvas)")}
+                  ? gt`(read: runs whenever the page asks)`
+                  : gt`(change: runs when you click or press a key in the canvas)`}
               </li>
             ))}
           </ul>

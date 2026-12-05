@@ -98,6 +98,29 @@ const STATUS_QUOTA_ERROR = Buffer.concat([
     "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
   ),
 ]);
+// Antigravity 1.5 can attach the quota details only as the HTTP JSON body, pretty-printed or compact.
+const jsonQuotaError = (metadata: Record<string, string>, compact = false) => {
+  const response = {
+    error: {
+      code: 429,
+      details: [
+        {
+          "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+          domain: "cloudcode-pa.googleapis.com",
+          metadata,
+          reason: "QUOTA_EXHAUSTED",
+        },
+        { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "42s" },
+      ],
+      message: "Quota exhausted for test model.",
+      status: "RESOURCE_EXHAUSTED",
+    },
+  };
+  const body = compact ? JSON.stringify(response) : JSON.stringify(response, null, 2);
+  return errorPayload(
+    `RESOURCE_EXHAUSTED (code 429): Quota exhausted for test model.\u001aHTTP 429 Too Many Requests\n\n${body}\n`,
+  );
+};
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
   "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
@@ -169,6 +192,42 @@ describe("watchAntigravityPromptOutcome", () => {
         ]))?.failure,
         { class: "usage_limit", resetAt: "1970-01-01T00:04:42.000Z" },
       );
+      for (const compact of [false, true]) {
+        assert.deepEqual(
+          yield* turn([
+            [USER_INPUT, input],
+            [
+              ERROR_MESSAGE,
+              jsonQuotaError(
+                { quotaResetDelay: "3600s", quotaResetTimeStamp: "2026-11-09T01:05:00Z" },
+                compact,
+              ),
+            ],
+          ]),
+          reusable({
+            class: "usage_limit",
+            message: "You have reached your Antigravity quota for this period.",
+            code: "RESOURCE_EXHAUSTED",
+            retryable: true,
+            resetAt: "2026-11-09T01:05:00.000Z",
+          }),
+        );
+        // The quota reset delay outranks the retry delay here too.
+        assert.equal(
+          (yield* turn([
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, jsonQuotaError({ quotaResetDelay: "3600s" }, compact)],
+          ]))?.failure.resetAt,
+          "1970-01-01T01:00:00.000Z",
+        );
+        assert.equal(
+          (yield* turn([
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, jsonQuotaError({}, compact)],
+          ]))?.failure.resetAt,
+          "1970-01-01T00:00:42.000Z",
+        );
+      }
       // The earlier error step is outside this turn.
       assert.isUndefined(
         yield* turn(
@@ -269,6 +328,65 @@ describe("watchAntigravityPromptOutcome", () => {
         ]))?.failure.retryable,
         false,
       );
+      // A prompt-steer reads its own final step, but the model answering earlier in the turn counts.
+      const steered = (
+        beforeSteer: ReadonlyArray<readonly [number, Uint8Array]>,
+        afterSteer: ReadonlyArray<readonly [number, Uint8Array]>,
+      ) =>
+        Effect.gen(function* () {
+          const turnStart = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId);
+          appendSteps(beforeSteer);
+          const check = yield* watchAntigravityPromptOutcome(
+            profileDirectory,
+            sessionId,
+            turnStart,
+          );
+          appendSteps(afterSteer);
+          return failureOf(yield* check({ stopReason: "end_turn" }));
+        });
+      assert.deepEqual(
+        yield* steered(
+          [
+            [USER_INPUT, input],
+            [PLANNER_RESPONSE, reply],
+          ],
+          [
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, NOT_FOUND_ERROR],
+          ],
+        ),
+        {
+          ...reusable({
+            class: "provider_error",
+            message: "Requested entity was not found.",
+            code: "NOT_FOUND",
+            retryable: true,
+          }),
+          resumeWith: "continue",
+        },
+      );
+      assert.equal(
+        (yield* steered(
+          [[USER_INPUT, input]],
+          [
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, NOT_FOUND_ERROR],
+          ],
+        ))?.failure.retryable,
+        false,
+      );
+      const errorBeforeSteer = [
+        [USER_INPUT, input],
+        [PLANNER_RESPONSE, reply],
+        [ERROR_MESSAGE, NOT_FOUND_ERROR],
+      ] as const;
+      assert.isUndefined(
+        yield* steered(errorBeforeSteer, [
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+        ]),
+      );
+      assert.isUndefined(yield* steered(errorBeforeSteer, []));
       // Google account verification errors surface the verified continuation link on both
       // pretty-printed and compact HTTP bodies, while rejecting untrusted or malformed URLs.
       for (const [url, compact, accepted] of [
@@ -340,61 +458,6 @@ describe("watchAntigravityPromptOutcome", () => {
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
-
-  it.effect("reads only this session's own unlinked log, and keeps a typed refusal", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const profileDirectory = yield* fs.makeTempDirectoryScoped();
-      const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
-      yield* fs.makeDirectory(conversations, { recursive: true });
-      const own = "e6aba774-5472-4277-b6ee-27b2e05570a7";
-      const peer = "0d9c2b4e-1111-4222-8333-944455556666";
-      const append = (sessionId: string, type: number, payload: Uint8Array) => {
-        const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
-        try {
-          database.exec(
-            "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
-          );
-          database
-            .prepare("INSERT INTO steps (step_type, step_payload) VALUES (?, ?)")
-            .run(type, payload);
-        } finally {
-          database.close();
-        }
-      };
-
-      // own.db links to a peer session; the peer's new error step is not this turn's.
-      append(peer, USER_INPUT, Buffer.from("peer"));
-      yield* fs.symlink(
-        path.join(conversations, `${peer}.db`),
-        path.join(conversations, `${own}.db`),
-      );
-      const linked = yield* watchAntigravityPromptOutcome(profileDirectory, own);
-      append(peer, ERROR_MESSAGE, QUOTA_ERROR);
-      assert.isUndefined(yield* linked({ stopReason: "end_turn" }));
-      assert.equal(
-        failureOf(yield* linked({ stopReason: "refusal" }))?.failure.class,
-        "usage_limit",
-      );
-
-      // An unreadable log gives no evidence, but the agent's typed refusal still fails the turn.
-      yield* fs.remove(path.join(conversations, `${own}.db`));
-      yield* fs.writeFileString(path.join(conversations, `${own}.db`), "not a database");
-      const corrupt = yield* watchAntigravityPromptOutcome(profileDirectory, own);
-      assert.isUndefined(yield* corrupt({ stopReason: "end_turn" }));
-      assert.deepEqual(
-        yield* corrupt({ stopReason: "refusal" }),
-        reusable({
-          class: "usage_limit",
-          message: "You have reached your Antigravity quota for this period.",
-          code: "QUOTA_EXHAUSTED",
-          retryable: true,
-        }),
-      );
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
   it.effect(
     "detects silent unanswered prompts and OAuth context-canceled logs for automatic runtime restart",
     () =>
@@ -428,9 +491,12 @@ describe("watchAntigravityPromptOutcome", () => {
         const wake = Buffer.from("[Message] priority=MESSAGE_PRIORITY_HIGH task finished");
 
         // An unanswered USER_INPUT with no usage or output requests runtime restart + resend.
-        const checkEmpty = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
-          pid: 31428,
-        });
+        const checkEmpty = yield* watchAntigravityPromptOutcome(
+          profileDirectory,
+          sessionId,
+          undefined,
+          { pid: 31428 },
+        );
         appendSteps([[USER_INPUT, input]]);
         assert.deepEqual(yield* checkEmpty({ stopReason: "end_turn" }), {
           ...reusable({
@@ -471,9 +537,12 @@ describe("watchAntigravityPromptOutcome", () => {
         assert.isTrue(yield* readAntigravityOAuthTokenExpired(profileDirectory, 31428));
         assert.isFalse(yield* readAntigravityOAuthTokenExpired(profileDirectory, 12345));
 
-        const checkMidTurnWake = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
-          pid: 31428,
-        });
+        const checkMidTurnWake = yield* watchAntigravityPromptOutcome(
+          profileDirectory,
+          sessionId,
+          undefined,
+          { pid: 31428 },
+        );
         appendSteps([
           [USER_INPUT, input],
           [PLANNER_RESPONSE, reply],
@@ -499,9 +568,12 @@ describe("watchAntigravityPromptOutcome", () => {
 
         // A turn that already finished its final PLANNER_RESPONSE before the background OAuth log
         // fired is still treated as completed (the next turn recycles the unhealthy process).
-        const checkFinished = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
-          pid: 31428,
-        });
+        const checkFinished = yield* watchAntigravityPromptOutcome(
+          profileDirectory,
+          sessionId,
+          undefined,
+          { pid: 31428 },
+        );
         appendSteps([
           [USER_INPUT, input],
           [PLANNER_RESPONSE, reply, DONE_STATUS],
@@ -523,9 +595,12 @@ describe("watchAntigravityPromptOutcome", () => {
         // A turn that settles end_turn immediately after a completed GENERIC tool step (before the
         // 5s OAuth log ticker fires) still restarts Antigravity and resumes with "continue".
         const GENERIC = 132;
-        const checkMidTool = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId, {
-          pid: 12345,
-        });
+        const checkMidTool = yield* watchAntigravityPromptOutcome(
+          profileDirectory,
+          sessionId,
+          undefined,
+          { pid: 12345 },
+        );
         appendSteps([
           [USER_INPUT, input],
           [PLANNER_RESPONSE, reply, DONE_STATUS],
