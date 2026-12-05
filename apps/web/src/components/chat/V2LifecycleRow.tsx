@@ -55,6 +55,7 @@ import {
 
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ReadOnlySubagentsCtx } from "./timelineRowContext";
 import {
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
@@ -465,10 +466,13 @@ function SubagentTimelineLink(props: {
     readonly timestamp: string;
   };
 }) {
-  const agent = useAtomValue(
+  const envAgent = useAtomValue(
     environmentThreadDetails.threadAtom(props.parentRef),
     (thread) => thread?.projection.subagents.find((agent) => agent.id === props.subagentId) ?? null,
   );
+  const readOnlySubagents = use(ReadOnlySubagentsCtx);
+  const agent =
+    envAgent ?? readOnlySubagents?.find((candidate) => candidate.id === props.subagentId) ?? null;
   const remote = props.remote ?? agent?.remoteChild;
   const gt = useGT();
   const m = useMessages();

@@ -10,6 +10,7 @@ import type {
 import {
   type EnvironmentId,
   type MessageId,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ScopedThreadRef,
@@ -141,6 +142,11 @@ export const WorkGroupViewCtx = createContext<{
   viewedImages: ReadonlyArray<WorkGroupViewedImage>;
   onToggleEntry: () => void;
 } | null>(null);
+
+/** Live subagent records supplied by a read-only stream (such as a guest share) that has no environment store. */
+export const ReadOnlySubagentsCtx = createContext<ReadonlyArray<OrchestrationV2Subagent> | null>(
+  null,
+);
 
 export type TimelineWorkEntry = Extract<
   MessagesTimelineRow,

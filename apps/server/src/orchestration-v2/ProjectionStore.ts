@@ -2078,7 +2078,7 @@ export function threadShellFromProjection(
       providerSession?.lastError ?? null,
     ),
     pendingRuntimeRequest,
-    pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
+    pendingGuestMessageCount: pendingGuestMessageCount(projection.thread),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -2397,7 +2397,7 @@ function shellFromState(input: {
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
-    pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
+    pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -7390,6 +7390,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             json_each(message.value, '$.attachments') AS attachment
           WHERE thread.thread_id = ${threadId}
             AND json_extract(message.value, '$.status') = 'pending'
+          UNION
+          SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
+          FROM orchestration_v2_projection_threads AS thread,
+            json_each(thread.payload_json, '$.guestShares') AS share,
+            json_each(share.value, '$.messages') AS message,
+            json_each(message.value, '$.attachments') AS attachment
+          WHERE thread.thread_id = ${threadId}
+            AND json_extract(message.value, '$.status') = 'pending'
         `;
         return [
           ...new Set([
@@ -9697,7 +9705,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   activityRunStatus: null,
                   activityRunStartedAt: null,
                   pendingRuntimeRequest: null,
-                  pendingGuestMessageCount: pendingGuestMessageCount(thread.guestShare),
+                  pendingGuestMessageCount: pendingGuestMessageCount(thread),
                   pendingBackgroundTasks: derivePendingBackgroundWork({
                     latestRun:
                       latestRunId === null || status === "idle"
@@ -10243,7 +10251,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               archivedAt: state.thread.archivedAt,
               snoozedUntil: state.thread.snoozedUntil ?? null,
               snoozedAt: state.thread.snoozedAt ?? null,
-              pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
+              pendingGuestMessageCount: pendingGuestMessageCount(state.thread),
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,
               hasActionableProposedPlan: state.hasActionableProposedPlan,
@@ -10530,6 +10538,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         SELECT thread_id
         FROM orchestration_v2_projection_threads
         WHERE json_extract(payload_json, '$.guestShare.id') = ${shareId}
+          OR EXISTS (
+            SELECT 1
+            FROM json_each(payload_json, '$.guestShares') AS share
+            WHERE json_extract(share.value, '$.id') = ${shareId}
+          )
         LIMIT 1
       `;
       return rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id);

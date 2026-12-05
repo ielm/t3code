@@ -1,22 +1,32 @@
 import {
+  CanvasName,
+  CanvasStreamItem,
+  CanvasUrlResult,
+  GUEST_CANVAS_URL_ROUTE,
+  GUEST_CANVASES_ROUTE,
   GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_HISTORY_ROUTE,
   GUEST_RENDER_ROUTE,
+  GUEST_THREAD_PARAM,
   GuestShareId,
   GuestStreamEvent,
   MessageId,
+  NodeId,
+  NonNegativeInt,
   OrchestrationV2ThreadHistoryPage,
   ProviderDriverKind,
   RunId,
+  ThreadId,
   TurnItemId,
   type GuestShareView,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -28,6 +38,12 @@ const SHARE_ID = "share-1";
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)));
 const encodeHistoryPage = Schema.encodeSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage)),
+);
+const encodeCanvasItem = Schema.encodeSync(
+  Schema.fromJsonString(Schema.toCodecJson(CanvasStreamItem)),
+);
+const encodeCanvasUrl = Schema.encodeSync(
+  Schema.fromJsonString(Schema.toCodecJson(CanvasUrlResult)),
 );
 
 const fixture = makeThreadProjectionFixture();
@@ -161,6 +177,10 @@ const finalOutput = JSON.stringify({
 function fakeEventSource(
   events: ReadonlyArray<GuestStreamEvent>,
   sources: Array<EventTarget> = [],
+  options?: {
+    readonly canvases?: ReadonlyArray<CanvasStreamItem>;
+    readonly subagents?: ReadonlyMap<string, ReadonlyArray<GuestStreamEvent>>;
+  },
 ) {
   return class extends EventTarget {
     static readonly CLOSED = 2;
@@ -168,9 +188,15 @@ function fakeEventSource(
     constructor(readonly url: string) {
       super();
       sources.push(this);
+      const parsed = new URL(url, window.location.origin);
+      const subagentThreadId = parsed.searchParams.get(GUEST_THREAD_PARAM);
       const frames = url.startsWith(GUEST_COMMAND_OUTPUT_ROUTE)
         ? [finalOutput]
-        : events.map((event) => encodeEvent(event));
+        : url.startsWith(GUEST_CANVASES_ROUTE)
+          ? (options?.canvases ?? []).map((item) => encodeCanvasItem(item))
+          : subagentThreadId !== null && options?.subagents?.has(subagentThreadId)
+            ? (options.subagents.get(subagentThreadId) ?? []).map((event) => encodeEvent(event))
+            : events.map((event) => encodeEvent(event));
       queueMicrotask(() => {
         for (const data of frames) this.dispatchEvent(new MessageEvent("message", { data }));
       });
@@ -353,5 +379,162 @@ describe("GuestPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Load earlier turns" }));
     await expect.element(screen.getByText("Original user request")).toBeInTheDocument();
     expect(cursors).toEqual(["cursor-2", "cursor-1"]);
+  });
+
+  it("opens canvases and subagents in the Portal-style side panel", async () => {
+    using _page = visit(`/guest?share=${SHARE_ID}`);
+    const childThreadId = ThreadId.make("subagent-thread-1");
+    const subagentNodeId = NodeId.make("subagent-node-1");
+    const subagentRecord: OrchestrationV2Subagent = {
+      id: subagentNodeId,
+      threadId,
+      runId: RunId.make("run-1"),
+      parentNodeId: NodeId.make("root-node-1"),
+      origin: "app_owned",
+      createdBy: "agent",
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: fixture.thread.providerInstanceId,
+      providerThreadId: null,
+      childThreadId,
+      nativeTaskRef: null,
+      prompt: "Inspect the bundle",
+      title: "Bundle researcher",
+      model: "gpt-5.4",
+      status: "completed",
+      result: "Found 2 unused chunks.",
+      startedAt: started,
+      completedAt: finished,
+      updatedAt: finished,
+    };
+    const subagentItem: OrchestrationV2TurnItem = {
+      ...itemBase("subagent-item-1", 1),
+      type: "subagent",
+      subagentId: subagentNodeId,
+      origin: "app_owned",
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: fixture.thread.providerInstanceId,
+      childThreadId,
+      prompt: "Inspect the bundle",
+      result: "Found 2 unused chunks.",
+      title: "Bundle researcher",
+    };
+    const mainTurnItems: ReadonlyArray<OrchestrationV2TurnItem> = [
+      {
+        ...itemBase("user", 0),
+        type: "user_message",
+        createdBy: "user",
+        creationSource: "web",
+        messageId: MessageId.make("user"),
+        inputIntent: "turn_start",
+        text: "Audit the bundle",
+        attachments: [],
+      },
+      subagentItem,
+      reply("reply", 2, "Audit complete."),
+    ];
+    const childReply = reply("child-reply", 0, "Subagent detail: two chunks can be removed.");
+    const childEvents: ReadonlyArray<GuestStreamEvent> = [
+      { type: "view", view: { ...view, threadId: childThreadId, title: "Bundle researcher" } },
+      {
+        type: "thread",
+        item: {
+          kind: "snapshot",
+          snapshotSequence: 1,
+          projection: {
+            ...fixture,
+            thread: { ...fixture.thread, id: childThreadId, title: "Bundle researcher" },
+            runs: [run("child-run-1", 1, "completed")],
+            turnItems: [childReply],
+            visibleTurnItems: [
+              {
+                position: 0,
+                visibility: "local",
+                sourceThreadId: childThreadId,
+                sourceItemId: childReply.id,
+                item: childReply,
+              },
+            ],
+          },
+        },
+      },
+    ];
+    const mainEvents: ReadonlyArray<GuestStreamEvent> = [
+      { type: "view", view },
+      {
+        type: "thread",
+        item: {
+          kind: "snapshot",
+          snapshotSequence: 1,
+          projection: {
+            ...fixture,
+            runs: [run("run-1", 1, "completed")],
+            subagents: [subagentRecord],
+            turnItems: mainTurnItems,
+            visibleTurnItems: mainTurnItems.map((item, position) => ({
+              position,
+              visibility: "local",
+              sourceThreadId: threadId,
+              sourceItemId: item.id,
+              item,
+            })),
+          },
+        },
+      },
+    ];
+    const canvasSnapshot: CanvasStreamItem = {
+      _tag: "snapshot",
+      canvases: [
+        {
+          threadId,
+          name: CanvasName.make("metrics"),
+          title: "Metrics Dashboard",
+          pageRevision: NonNegativeInt.make(1),
+          stateRevision: NonNegativeInt.make(1),
+          state: { count: 42 },
+          functions: [],
+          revealId: "rev-1",
+        },
+      ],
+    };
+
+    const canvasUrlRequests: string[] = [];
+    using _fetch = vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith(`${GUEST_CANVAS_URL_ROUTE}?`)) {
+        canvasUrlRequests.push(url);
+        return new Response(
+          encodeCanvasUrl({
+            url: "/canvas/signed-metrics/index.html",
+            expiresAt: "2099-01-01T00:00:00.000Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+    using _stream = vi.spyOn(window, "EventSource").mockImplementation(
+      fakeEventSource(mainEvents, [], {
+        canvases: [canvasSnapshot],
+        subagents: new Map([[childThreadId, childEvents]]),
+      }) as never,
+    );
+
+    await page.viewport(1280, 900);
+    const container = document.createElement("div");
+    container.style.cssText =
+      "height: 900px; width: 1280px; display: flex; flex-direction: column;";
+    await using screen = await render(<GuestPage />, { container });
+
+    await expect.element(screen.getByText("Audit complete.")).toBeVisible();
+    // Canvas auto-opens in the right side panel and mints a signed read-only URL.
+    await expect.element(screen.getByTitle("Metrics Dashboard")).toBeVisible();
+    expect(canvasUrlRequests).toHaveLength(1);
+    expect(canvasUrlRequests[0]).toContain("name=metrics");
+
+    // Clicking the subagent card opens its live stream in a side-panel tab.
+    await userEvent.click(screen.getByRole("button", { name: /Bundle researcher/ }));
+    await expect
+      .element(screen.getByText("Subagent detail: two chunks can be removed."))
+      .toBeVisible();
   });
 });

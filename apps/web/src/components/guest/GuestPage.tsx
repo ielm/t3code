@@ -1,17 +1,19 @@
 import {
   GUEST_MESSAGE_MAX_LENGTH,
-  GUEST_HISTORY_ROUTE,
   GUEST_NAME_MAX_LENGTH,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   GuestMessageId,
+  type CanvasName,
   type GuestRedeemRequest,
   type GuestShareView,
   type GuestThreadModel,
+  type OrchestrationV2Subagent,
   OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
   type ThreadGuestMessage,
   type ThreadGuestMessageStatus,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -21,9 +23,17 @@ import {
   nextEarlierHistoryContinuationBudget,
 } from "@t3tools/client-runtime/state/thread-history-merge";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  BotIcon,
+  LayoutDashboardIcon,
+  PanelRightIcon,
+  PaperclipIcon,
+  XIcon,
+} from "lucide-react";
 import {
   useEffect,
+  useEffectEvent,
   useReducer,
   useRef,
   useState,
@@ -36,10 +46,12 @@ import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { m } from "~/i18n/messages";
 
 import { useDeadlinePassed } from "~/hooks/useDeadline";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { GuestMessageAttachments } from "../chat/GuestMessageAttachments";
@@ -52,18 +64,30 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDisplayModelName, getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import type { TimelineRow } from "../chat/timelineRowContext";
 import { GuestHtmlRender } from "./GuestHtmlRender";
+import {
+  canvasTabId,
+  collectSubagentCatalogEntries,
+  GuestRightPanel,
+  type GuestPanelTab,
+  subagentTabId,
+} from "./GuestRightPanel";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import {
+  applyGuestCanvasStreamItem,
   applyGuestStreamEvent,
   formatGuestExpiry,
   guestAttachmentUrl,
+  guestCanvasesUrl,
+  guestHistoryUrl,
   guestMediaUrl,
   createGuestAttachmentUrls,
   guestFilesProblem,
+  initialGuestCanvasStreamState,
   initialGuestStreamState,
   inviteShareId,
   type GuestStreamState,
+  parseGuestCanvasStreamItem,
   parseGuestStreamEvent,
   unplacedGuestMessages,
 } from "./guestStream.logic";
@@ -141,9 +165,7 @@ async function fetchGuestHistoryPage(
 ): Promise<OrchestrationV2ThreadHistoryPage | string> {
   const failed = m(msg("Could not load earlier turns. Try again."));
   try {
-    const response = await fetch(
-      `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}`,
-    );
+    const response = await fetch(guestHistoryUrl(shareId, cursor));
     const json: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       return Option.match(decodeErrorBody(json), {
@@ -249,7 +271,7 @@ export function GuestPage() {
       ) : (
         <Notice
           title={gt`This link has ended or is not valid`}
-          detail={gt`Ask the owner for a new link. Each link works in one browser.`}
+          detail={gt`Ask the owner for a new link.`}
         />
       )}
     </div>
@@ -368,7 +390,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
   return (
     <Notice
       title={gt`This link has ended or is not valid`}
-      detail={gt`Ask the owner for a new link. Each link works in one browser.`}
+      detail={gt`Ask the owner for a new link.`}
     />
   );
 }
@@ -434,7 +456,7 @@ function NameForm({
   );
 }
 
-/** The owner's timeline, read-only, with the guest's own messages and composer below it. */
+/** The owner's timeline and workspace side panel (subagents + canvases), read-only, with the guest's composer. */
 function GuestThread({
   view: { shareId, title, expiresAt, messages, model },
   projection,
@@ -446,6 +468,159 @@ function GuestThread({
   readonly awaitingRowIds: GuestStreamState["awaitingRowIds"];
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
 }) {
+  const gt = useGT();
+  const prefersSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
+  const [canvasState, dispatchCanvas] = useReducer(
+    applyGuestCanvasStreamItem,
+    initialGuestCanvasStreamState,
+  );
+  const [tabs, setTabs] = useState<ReadonlyArray<GuestPanelTab>>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelMaximized, setPanelMaximized] = useState(false);
+  const [extraSubagents, setExtraSubagents] = useState<
+    ReadonlyMap<ThreadId, OrchestrationV2Subagent>
+  >(() => new Map());
+  const autoOpenedSnapshotRef = useRef(false);
+  const seenCanvasRevealRef = useRef<Map<CanvasName, string>>(new Map());
+
+  const openCanvasTab = useStableCallback((name: CanvasName, focusPanel = true) => {
+    const id = canvasTabId(name);
+    setTabs((current) =>
+      current.some((tab) => tab.id === id) ? current : [...current, { id, kind: "canvas", name }],
+    );
+    setActiveTabId(id);
+    if (focusPanel) setPanelOpen(true);
+  });
+
+  const handleCanvasStreamItem = useEffectEvent((raw: string) => {
+    const item = parseGuestCanvasStreamItem(raw);
+    if (item === null) return;
+    dispatchCanvas(item);
+    if (item._tag === "snapshot") {
+      const liveNames = new Set(item.canvases.map((canvas) => canvas.name));
+      seenCanvasRevealRef.current = new Map(
+        item.canvases.map((canvas) => [canvas.name, canvas.revealId]),
+      );
+      const shouldAutoOpen = !autoOpenedSnapshotRef.current && item.canvases.length > 0;
+      if (shouldAutoOpen) autoOpenedSnapshotRef.current = true;
+      setTabs((current) => {
+        const filtered = current.filter((tab) => tab.kind !== "canvas" || liveNames.has(tab.name));
+        if (!shouldAutoOpen) return filtered;
+        const next = [...filtered];
+        for (const canvas of item.canvases) {
+          const id = canvasTabId(canvas.name);
+          if (!next.some((tab) => tab.id === id)) {
+            next.push({ id, kind: "canvas", name: canvas.name });
+          }
+        }
+        return next;
+      });
+      if (shouldAutoOpen) {
+        setActiveTabId((current) => current ?? canvasTabId(item.canvases[0]!.name));
+        if (!prefersSheet) setPanelOpen(true);
+      }
+    } else if (item._tag === "removed") {
+      seenCanvasRevealRef.current.delete(item.name);
+      const removedId = canvasTabId(item.name);
+      setTabs((current) => current.filter((tab) => tab.id !== removedId));
+    } else if (item._tag === "upsert") {
+      // Open newly created or explicitly revealed canvases on desktop, matching Portal's canvas flow.
+      const prevReveal = seenCanvasRevealRef.current.get(item.canvas.name);
+      const isNewOrRevealed = prevReveal === undefined || prevReveal !== item.canvas.revealId;
+      seenCanvasRevealRef.current.set(item.canvas.name, item.canvas.revealId);
+      if (isNewOrRevealed) {
+        const id = canvasTabId(item.canvas.name);
+        setTabs((current) =>
+          current.some((tab) => tab.id === id)
+            ? current
+            : [...current, { id, kind: "canvas", name: item.canvas.name }],
+        );
+        if (!prefersSheet) {
+          setActiveTabId(id);
+          setPanelOpen(true);
+        }
+      }
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to live thread canvases over the guest EventSource route
+  useEffect(() => {
+    const source = new EventSource(guestCanvasesUrl(shareId));
+    source.addEventListener("message", (message) => {
+      handleCanvasStreamItem(message.data);
+    });
+    return () => source.close();
+  }, [shareId]);
+
+  const discoverSubagents = useStableCallback(
+    (discovered: ReadonlyArray<OrchestrationV2Subagent>) => {
+      setExtraSubagents((current) => {
+        let changed = false;
+        const next = new Map(current);
+        for (const agent of discovered) {
+          if (agent.childThreadId === null) continue;
+          const prev = next.get(agent.childThreadId);
+          if (
+            prev === undefined ||
+            prev.status !== agent.status ||
+            prev.title !== agent.title ||
+            prev.result !== agent.result
+          ) {
+            next.set(agent.childThreadId, agent);
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    },
+  );
+
+  const subagentCatalog = collectSubagentCatalogEntries([
+    ...projection.subagents,
+    ...extraSubagents.values(),
+  ]);
+  const knownSubagentIds = new Set<ThreadId>(subagentCatalog.map((entry) => entry.threadId));
+  for (const row of projection.visibleTurnItems) {
+    if (row.item.type === "subagent" && row.item.childThreadId !== null) {
+      knownSubagentIds.add(row.item.childThreadId);
+    }
+  }
+
+  const openSubagentTab = useStableCallback((threadId: ThreadId) => {
+    if (!knownSubagentIds.has(threadId)) return;
+    const id = subagentTabId(threadId);
+    setTabs((current) =>
+      current.some((tab) => tab.id === id)
+        ? current
+        : [...current, { id, kind: "subagent", threadId }],
+    );
+    setActiveTabId(id);
+    setPanelOpen(true);
+  });
+
+  const closeTab = useStableCallback((tabId: string) => {
+    setTabs((current) => {
+      const index = current.findIndex((tab) => tab.id === tabId);
+      if (index === -1) return current;
+      const next = current.filter((tab) => tab.id !== tabId);
+      if (activeTabId === tabId) {
+        const replacement = next[index] ?? next[index - 1] ?? null;
+        setActiveTabId(replacement?.id ?? null);
+      }
+      if (next.length === 0) {
+        setPanelOpen(false);
+        setPanelMaximized(false);
+      }
+      return next;
+    });
+  });
+
+  const shouldUseSheet = prefersSheet && !panelMaximized;
+  const hideMainColumn = !shouldUseSheet && panelOpen && panelMaximized;
+  const canvasList = [...canvasState.canvases.values()];
+
   // Files load through the guest route.
   const [attachmentUrls] = useState(() => createGuestAttachmentUrls(shareId));
   // Expanded rows read detail and command output through the guest routes.
@@ -460,43 +635,120 @@ function GuestThread({
     ),
   );
   return (
-    <>
-      <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
+    <HostImageUrlContext value={hostImageUrl}>
+      <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2.5">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
+        <div className="flex shrink-0 items-center gap-1">
+          {subagentCatalog.length > 0 ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => {
+                const existing = tabs.find((tab) => tab.kind === "subagent");
+                if (existing) {
+                  setActiveTabId(existing.id);
+                  setPanelOpen(true);
+                } else {
+                  openSubagentTab(subagentCatalog[0]!.threadId);
+                }
+              }}
+            >
+              <BotIcon className="size-3.5" />
+              <span>{subagentCatalog.length}</span>
+            </Button>
+          ) : null}
+          {canvasList.length > 0 ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => {
+                const existing = tabs.find((tab) => tab.kind === "canvas");
+                if (existing) {
+                  setActiveTabId(existing.id);
+                  setPanelOpen(true);
+                } else {
+                  openCanvasTab(canvasList[0]!.name);
+                }
+              }}
+            >
+              <LayoutDashboardIcon className="size-3.5" />
+              <span>{canvasList.length}</span>
+            </Button>
+          ) : null}
+          {tabs.length > 0 ? (
+            <Button
+              size="icon-xs"
+              variant={panelOpen ? "secondary" : "ghost-muted"}
+              data-right-panel-toggle=""
+              aria-label={panelOpen ? gt`Hide workspace panel` : gt`Show workspace panel`}
+              aria-pressed={panelOpen}
+              onClick={() => setPanelOpen((open) => !open)}
+            >
+              <PanelRightIcon className="size-3.5" />
+            </Button>
+          ) : null}
+        </div>
         <ExpiryLabel expiresAt={expiresAt} />
       </header>
-      <HostImageUrlContext value={hostImageUrl}>
-        <ReadOnlyThreadTimeline
-          // No ":" so the timeline finds no environment thread behind the key.
-          threadKey={`guest-${shareId}`}
-          projection={projection}
-          historyControls={historyControls}
-          turnItemSource={turnItemSource}
-          attachmentUrls={attachmentUrls}
-          onImageExpand={openExpandedImage}
-          onFileOpen={openFile}
-          renderHtmlRender={renderHtmlRender}
-          renderFooter={(items) => {
-            const unplaced = unplacedGuestMessages(messages, items, awaitingRowIds);
-            return unplaced.length === 0 ? null : (
-              <ol className="chat-content-lane flex flex-col gap-4 pb-4">
-                {unplaced.map((message) => (
-                  <li key={message.id}>
-                    <UnplacedGuestMessage shareId={shareId} message={message} />
-                  </li>
-                ))}
-              </ol>
-            );
-          }}
-        >
-          {({ scrollToEnd }) => (
-            <div className={cn(LANE, "shrink-0 pb-4")}>
-              <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
-            </div>
-          )}
-        </ReadOnlyThreadTimeline>
-      </HostImageUrlContext>
-    </>
+      <div ref={setWorkspaceLayoutElement} className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", hideMainColumn && "hidden")}>
+          <ReadOnlyThreadTimeline
+            // No ":" so the timeline finds no environment thread behind the key.
+            threadKey={`guest-${shareId}`}
+            projection={projection}
+            historyControls={historyControls}
+            turnItemSource={turnItemSource}
+            attachmentUrls={attachmentUrls}
+            onImageExpand={openExpandedImage}
+            onFileOpen={openFile}
+            renderHtmlRender={renderHtmlRender}
+            sideThreadsOpen
+            onOpenThread={openSubagentTab}
+            renderFooter={(items) => {
+              const unplaced = unplacedGuestMessages(messages, items, awaitingRowIds);
+              return unplaced.length === 0 ? null : (
+                <ol className="chat-content-lane flex flex-col gap-4 pb-4">
+                  {unplaced.map((message) => (
+                    <li key={message.id}>
+                      <UnplacedGuestMessage shareId={shareId} message={message} />
+                    </li>
+                  ))}
+                </ol>
+              );
+            }}
+          >
+            {({ scrollToEnd }) => (
+              <div className={cn(LANE, "shrink-0 pb-4")}>
+                <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
+              </div>
+            )}
+          </ReadOnlyThreadTimeline>
+        </div>
+        {tabs.length > 0 || panelOpen ? (
+          <GuestRightPanel
+            shareId={shareId}
+            open={panelOpen}
+            sheet={shouldUseSheet}
+            maximized={panelMaximized}
+            workspaceLayoutElement={workspaceLayoutElement}
+            tabs={tabs}
+            activeTabId={activeTabId}
+            subagents={subagentCatalog}
+            canvases={canvasState.canvases}
+            onSelectTab={setActiveTabId}
+            onCloseTab={closeTab}
+            onOpenSubagent={openSubagentTab}
+            onOpenCanvas={openCanvasTab}
+            onDiscoverSubagents={discoverSubagents}
+            onToggleMaximized={() => setPanelMaximized((value) => !value)}
+            onClosePanel={() => {
+              setPanelOpen(false);
+              setPanelMaximized(false);
+            }}
+          />
+        ) : null}
+      </div>
+    </HostImageUrlContext>
   );
 }
 

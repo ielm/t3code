@@ -85,6 +85,7 @@ import {
   type ResponseContextRecord,
   type ChatFileAttachment,
   type EnvironmentId,
+  listThreadGuestShares,
   type MessageId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -3397,10 +3398,9 @@ export default function ChatView(props: ChatViewProps) {
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Read from the projection the footer renders, so the scroll below sees the new message.
-  const pendingGuestMessageIds =
-    serverProjection?.thread.guestShare?.messages.flatMap((message) =>
-      message.status === "pending" ? [message.id] : [],
-    ) ?? [];
+  const pendingGuestMessageIds = listThreadGuestShares(serverProjection?.thread).flatMap((share) =>
+    share.messages.flatMap((message) => (message.status === "pending" ? [message.id] : [])),
+  );
   const pendingGuestMessageCount = pendingGuestMessageIds.length;
   const pendingGuestMessageKey = pendingGuestMessageIds.join(",");
   const previousPendingGuestMessagesRef = useRef({

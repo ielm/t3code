@@ -6,8 +6,10 @@ import {
   GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_ITEM_ROUTE,
   GUEST_SHARE_PARAM,
+  GUEST_THREAD_PARAM,
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2GetTurnItemResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -32,26 +34,30 @@ const decodeFrame = Schema.decodeUnknownOption(
   Schema.fromJsonString(OrchestrationV2CommandOutputFrame),
 );
 
-const itemUrl = (route: string, shareId: string, itemId: string) =>
-  `${route}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}`;
+const itemUrl = (route: string, shareId: string, itemId: string, threadId?: string) => {
+  const threadQuery =
+    threadId === undefined ? "" : `&${GUEST_THREAD_PARAM}=${encodeURIComponent(threadId)}`;
+  return `${route}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}${threadQuery}`;
+};
 
 /** `item` is null when the thread no longer has the item, or the share ended. */
 async function fetchGuestItemDetail(
   shareId: string,
   itemId: string,
+  threadId?: string,
 ): Promise<OrchestrationV2GetTurnItemResult> {
-  const response = await fetch(itemUrl(GUEST_ITEM_ROUTE, shareId, itemId));
+  const response = await fetch(itemUrl(GUEST_ITEM_ROUTE, shareId, itemId, threadId));
   if (response.status === 403) return { item: null };
   if (!response.ok) throw new Error(`Guest item request failed with ${response.status}.`);
   return decodeDetail(await response.json());
 }
 
-// Keys are JSON so a share id or item id can never run into the next part.
+// Keys are JSON so a share id, thread id, or item id can never run into the next part.
 const guestItemDetailAtom = Atom.family((key: string) => {
-  const [shareId, itemId] = JSON.parse(key) as [string, string, string];
+  const [shareId, threadId, itemId] = JSON.parse(key) as [string, string | null, string, string];
   return Atom.make(
     Effect.tryPromise({
-      try: () => fetchGuestItemDetail(shareId, itemId),
+      try: () => fetchGuestItemDetail(shareId, itemId, threadId ?? undefined),
       catch: () => new GuestItemReadError({ message: m(msg("Could not load this item.")) }),
     }),
   );
@@ -59,11 +65,13 @@ const guestItemDetailAtom = Atom.family((key: string) => {
 
 /** Ends after the frame of a settled command, so the browser does not reconnect to it. */
 const guestCommandOutputAtom = Atom.family((key: string) => {
-  const [shareId, itemId] = JSON.parse(key) as [string, string];
+  const [shareId, threadId, itemId] = JSON.parse(key) as [string, string | null, string];
   const frames = Stream.callback<OrchestrationV2CommandOutputFrame, GuestItemReadError>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        const source = new EventSource(itemUrl(GUEST_COMMAND_OUTPUT_ROUTE, shareId, itemId));
+        const source = new EventSource(
+          itemUrl(GUEST_COMMAND_OUTPUT_ROUTE, shareId, itemId, threadId ?? undefined),
+        );
         source.addEventListener("message", (message) => {
           const frame = decodeFrame(message.data);
           if (Option.isNone(frame)) return;
@@ -99,8 +107,9 @@ const guestCommandOutputAtom = Atom.family((key: string) => {
 });
 
 /** Expanded rows on the guest page read through the guest routes, with the page's share cookie. */
-export const guestTurnItemSource = (shareId: string): TurnItemSource => ({
+export const guestTurnItemSource = (shareId: string, threadId?: ThreadId): TurnItemSource => ({
   detail: ({ itemId, revision }) =>
-    guestItemDetailAtom(JSON.stringify([shareId, itemId, revision])),
-  commandOutput: ({ itemId }) => guestCommandOutputAtom(JSON.stringify([shareId, itemId])),
+    guestItemDetailAtom(JSON.stringify([shareId, threadId ?? null, itemId, revision])),
+  commandOutput: ({ itemId }) =>
+    guestCommandOutputAtom(JSON.stringify([shareId, threadId ?? null, itemId])),
 });

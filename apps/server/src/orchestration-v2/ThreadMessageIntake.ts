@@ -3,6 +3,7 @@ import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments
 import {
   AuthProvidersManageScope,
   type ChatAttachment,
+  listThreadGuestShares,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -86,9 +87,9 @@ const withGuestAttachments = Effect.fn("ThreadMessageIntake.withGuestAttachments
           }),
       ),
     );
-  const message = projection.thread.guestShare?.messages.find(
-    (candidate) => candidate.id === command.guestMessageId && candidate.status === "pending",
-  );
+  const message = listThreadGuestShares(projection.thread)
+    .flatMap((share) => share.messages)
+    .find((candidate) => candidate.id === command.guestMessageId && candidate.status === "pending");
   return { ...command, attachments: message?.attachments ?? [] };
 });
 

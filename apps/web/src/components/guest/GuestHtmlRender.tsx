@@ -1,4 +1,9 @@
-import { GUEST_RENDER_ROUTE, GUEST_SHARE_PARAM } from "@t3tools/contracts";
+import {
+  GUEST_RENDER_ROUTE,
+  GUEST_SHARE_PARAM,
+  GUEST_THREAD_PARAM,
+  type ThreadId,
+} from "@t3tools/contracts";
 import {
   type HtmlRenderReference,
   HTML_RENDER_COLUMN_WIDTH,
@@ -24,10 +29,12 @@ export function GuestHtmlRender({
   itemId,
   reference,
   shareId,
+  threadId,
 }: {
   readonly itemId: string;
   readonly reference: HtmlRenderReference;
   readonly shareId: string;
+  readonly threadId?: ThreadId | undefined;
 }) {
   const theme = useHtmlRenderTheme();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -36,10 +43,11 @@ export function GuestHtmlRender({
   const [contentHeight, setContentHeight] = useState<number>();
   // The theme rides in the fragment for the first paint; later changes are posted. The page sits
   // inline among the shared messages, so its scrollIntoView calls are contained.
-  const [src] = useState(
-    () =>
-      `${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}${htmlRenderThemeFragment(theme)}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`,
-  );
+  const [src] = useState(() => {
+    const threadQuery =
+      threadId === undefined ? "" : `&${GUEST_THREAD_PARAM}=${encodeURIComponent(threadId)}`;
+    return `${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&item=${encodeURIComponent(itemId)}${threadQuery}${htmlRenderThemeFragment(theme)}${HTML_RENDER_CONTAIN_SCROLL_FRAGMENT}`;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the frame box and follows its width with a ResizeObserver before paint
   useLayoutEffect(() => {
     const box = boxRef.current;

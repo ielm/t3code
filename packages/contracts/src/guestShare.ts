@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
   GuestMessageId,
+  GuestSessionId,
   GuestShareId,
   IsoDateTime,
   ThreadId,
@@ -11,7 +12,7 @@ import {
 } from "./baseSchemas.ts";
 
 /**
- * A guest share lets one unauthenticated browser watch a thread over T3 Connect and propose
+ * A guest share lets unauthenticated browsers watch a thread over T3 Connect and propose
  * messages the owner must send or dismiss. The thread projection holds this public state; the
  * credentials are derived from the share id with a server key and never stored.
  */
@@ -21,6 +22,10 @@ export const GUEST_NAME_MAX_LENGTH = 40;
 export const GUEST_PENDING_MESSAGE_LIMIT = 3;
 /** Resolved messages kept so the guest can see what happened to what they sent. */
 export const GUEST_RESOLVED_MESSAGE_LIMIT = 20;
+/** Maximum concurrent guest links kept on one thread. */
+export const GUEST_MAX_SHARES_PER_THREAD = 20;
+/** Maximum guests that can join a single reusable link. */
+export const GUEST_REUSABLE_MAX_GUESTS = 50;
 /** Files a guest can attach to one message, and their total size. */
 export const GUEST_MESSAGE_MAX_ATTACHMENTS = 4;
 export const GUEST_MESSAGE_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -30,11 +35,22 @@ export const GUEST_PENDING_ATTACHMENT_BYTES_LIMIT = 20 * 1024 * 1024;
 export const ThreadGuestMessageStatus = Schema.Literals(["pending", "sent", "dismissed"]);
 export type ThreadGuestMessageStatus = typeof ThreadGuestMessageStatus.Type;
 
+export const ThreadGuest = Schema.Struct({
+  id: GuestSessionId,
+  name: TrimmedNonEmptyString,
+  joinedAt: IsoDateTime,
+});
+export type ThreadGuest = typeof ThreadGuest.Type;
+
 export const ThreadGuestMessage = Schema.Struct({
   id: GuestMessageId,
   text: Schema.String,
   status: ThreadGuestMessageStatus,
   submittedAt: IsoDateTime,
+  /** Guest session that submitted the message (present on multi-guest / reusable shares). */
+  guestId: Schema.optional(GuestSessionId),
+  /** Snapshot of the sender's display name at submission time. */
+  guestName: Schema.optional(TrimmedNonEmptyString),
   /** The thread's attachments, deleted if the message is dismissed. Absent on older messages. */
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
 });
@@ -46,16 +62,85 @@ export const ThreadGuestShare = Schema.Struct({
   host: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
   expiresAt: IsoDateTime,
-  /** Set once, when the guest redeems the link. */
+  /** When true, multiple guests can redeem the same invite URL. */
+  reusable: Schema.optional(Schema.Boolean),
+  /** Set when the first guest redeems the link (kept for backward compatibility). */
   guestName: Schema.NullOr(TrimmedNonEmptyString),
+  /** Joined guest sessions for this share (1 for single-use, up to GUEST_REUSABLE_MAX_GUESTS for reusable). */
+  guests: Schema.optional(Schema.Array(ThreadGuest)),
   messages: Schema.Array(ThreadGuestMessage),
 });
 export type ThreadGuestShare = typeof ThreadGuestShare.Type;
 
-export const pendingGuestMessageCount = (share: ThreadGuestShare | null | undefined): number =>
-  share?.messages.filter((message) => message.status === "pending").length ?? 0;
+export const listThreadGuestShares = (
+  thread:
+    | {
+        readonly guestShare?: ThreadGuestShare | null | undefined;
+        readonly guestShares?: ReadonlyArray<ThreadGuestShare> | undefined;
+      }
+    | null
+    | undefined,
+): ReadonlyArray<ThreadGuestShare> => {
+  if (!thread) return [];
+  if (thread.guestShares !== undefined) return thread.guestShares;
+  return thread.guestShare ? [thread.guestShare] : [];
+};
 
-export const GuestShareCreateInput = Schema.Struct({ threadId: ThreadId });
+export const findThreadGuestShare = (
+  thread:
+    | {
+        readonly guestShare?: ThreadGuestShare | null | undefined;
+        readonly guestShares?: ReadonlyArray<ThreadGuestShare> | undefined;
+      }
+    | null
+    | undefined,
+  shareId: GuestShareId,
+): ThreadGuestShare | null =>
+  listThreadGuestShares(thread).find((share) => share.id === shareId) ?? null;
+
+export const threadShareGuests = (share: ThreadGuestShare): ReadonlyArray<ThreadGuest> => {
+  if (share.guests !== undefined) return share.guests;
+  if (share.guestName === null) return [];
+  return [
+    {
+      id: GuestSessionId.make(`legacy:${share.id}`),
+      name: share.guestName,
+      joinedAt: share.createdAt,
+    },
+  ];
+};
+
+const isShareArray = (value: unknown): value is ReadonlyArray<ThreadGuestShare> =>
+  Array.isArray(value);
+
+export const pendingGuestMessageCount = (
+  source:
+    | ThreadGuestShare
+    | ReadonlyArray<ThreadGuestShare>
+    | {
+        readonly guestShare?: ThreadGuestShare | null | undefined;
+        readonly guestShares?: ReadonlyArray<ThreadGuestShare> | undefined;
+      }
+    | null
+    | undefined,
+): number => {
+  if (!source) return 0;
+  const shares: ReadonlyArray<ThreadGuestShare> = isShareArray(source)
+    ? source
+    : "messages" in source
+      ? [source]
+      : listThreadGuestShares(source);
+  return shares.reduce(
+    (total, share) =>
+      total + share.messages.filter((message) => message.status === "pending").length,
+    0,
+  );
+};
+
+export const GuestShareCreateInput = Schema.Struct({
+  threadId: ThreadId,
+  reusable: Schema.optional(Schema.Boolean),
+});
 export type GuestShareCreateInput = typeof GuestShareCreateInput.Type;
 
 export const GuestShareCreateResult = Schema.Struct({
@@ -119,6 +204,10 @@ export type GuestSubmitRequest = typeof GuestSubmitRequest.Type;
 export const GUEST_ROUTE_PREFIX = "/api/guest";
 /** The guest page and guest routes name the share they mean with this query parameter. */
 export const GUEST_SHARE_PARAM = "share";
+/** Optional descendant subagent thread id for guest read routes. */
+export const GUEST_THREAD_PARAM = "thread";
+/** Canvas name query parameter for `/api/guest/canvas-url`. */
+export const GUEST_CANVAS_NAME_PARAM = "name";
 
 /**
  * One session cookie per share, so a guest keeps every link they joined on a host, and a page
@@ -146,3 +235,7 @@ export const GUEST_ATTACHMENT_ROUTE = `${GUEST_ROUTE_PREFIX}/attachment`;
  * `?share=<share id>&path=<absolute path>`.
  */
 export const GUEST_MEDIA_ROUTE = `${GUEST_ROUTE_PREFIX}/media`;
+/** Server-sent canvas snapshot stream for the shared thread or a subagent: `?share=<share id>[&thread=<id>]`. */
+export const GUEST_CANVASES_ROUTE = `${GUEST_ROUTE_PREFIX}/canvases`;
+/** Mints a signed sandboxed URL for one canvas: `?share=<share id>&name=<canvas>[&thread=<id>]`. */
+export const GUEST_CANVAS_URL_ROUTE = `${GUEST_ROUTE_PREFIX}/canvas-url`;

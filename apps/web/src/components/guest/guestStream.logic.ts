@@ -1,17 +1,27 @@
 import {
+  CanvasStreamItem,
   GUEST_ATTACHMENT_ROUTE,
+  GUEST_CANVAS_NAME_PARAM,
+  GUEST_CANVAS_URL_ROUTE,
+  GUEST_CANVASES_ROUTE,
+  GUEST_HISTORY_ROUTE,
   GUEST_MEDIA_ROUTE,
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
+  GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
+  GUEST_THREAD_PARAM,
   GuestStreamEvent,
   isProviderSendTurnSupportedImageMimeType,
+  type CanvasName,
+  type CanvasSnapshot,
   type GuestMessageId,
   type GuestShareView,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
   type ThreadGuestMessage,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
@@ -72,9 +82,51 @@ const decodeGuestStreamEvent = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)),
 );
 
+const decodeGuestCanvasStreamItem = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.toCodecJson(CanvasStreamItem)),
+);
+
 /** Returns null for anything the server would never send, so a bad frame is skipped, not fatal. */
 export const parseGuestStreamEvent = (data: string): GuestStreamEvent | null =>
   Option.getOrNull(decodeGuestStreamEvent(data));
+
+export const parseGuestCanvasStreamItem = (data: string): CanvasStreamItem | null =>
+  Option.getOrNull(decodeGuestCanvasStreamItem(data));
+
+export interface GuestCanvasStreamState {
+  readonly canvases: ReadonlyMap<CanvasName, CanvasSnapshot>;
+  readonly snapshotSeq: number;
+}
+
+export const initialGuestCanvasStreamState: GuestCanvasStreamState = {
+  canvases: new Map(),
+  snapshotSeq: 0,
+};
+
+export function applyGuestCanvasStreamItem(
+  state: GuestCanvasStreamState,
+  item: CanvasStreamItem,
+): GuestCanvasStreamState {
+  switch (item._tag) {
+    case "snapshot":
+      return {
+        ...state,
+        canvases: new Map(item.canvases.map((canvas) => [canvas.name, canvas] as const)),
+        snapshotSeq: state.snapshotSeq + 1,
+      };
+    case "upsert": {
+      const next = new Map(state.canvases);
+      next.set(item.canvas.name, item.canvas);
+      return { ...state, canvases: next };
+    }
+    case "removed": {
+      if (!state.canvases.has(item.name)) return state;
+      const next = new Map(state.canvases);
+      next.delete(item.name);
+      return { ...state, canvases: next };
+    }
+  }
+}
 
 /** A page of older turns, fetched from `cursor`. */
 export type GuestHistoryPageLoaded = {
@@ -177,13 +229,28 @@ export function inviteShareId(credential: string): string | null {
   return shareId && signature ? shareId : null;
 }
 
+const threadQuerySuffix = (threadId?: ThreadId) =>
+  threadId === undefined ? "" : `&${GUEST_THREAD_PARAM}=${encodeURIComponent(threadId)}`;
+
+export const guestStreamUrl = (shareId: string, threadId?: ThreadId) =>
+  `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}${threadQuerySuffix(threadId)}`;
+
+export const guestHistoryUrl = (shareId: string, cursor: string, threadId?: ThreadId) =>
+  `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}${threadQuerySuffix(threadId)}`;
+
 /** Where the guest page loads a file of the shared thread or of a waiting message. */
-export const guestAttachmentUrl = (shareId: string, attachmentId: string) =>
-  `${GUEST_ATTACHMENT_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&id=${encodeURIComponent(attachmentId)}`;
+export const guestAttachmentUrl = (shareId: string, attachmentId: string, threadId?: ThreadId) =>
+  `${GUEST_ATTACHMENT_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&id=${encodeURIComponent(attachmentId)}${threadQuerySuffix(threadId)}`;
 
 /** Where the guest page loads an image file on the host that an agent message embeds. */
 export const guestMediaUrl = (shareId: string, path: string) =>
   `${GUEST_MEDIA_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&path=${encodeURIComponent(path)}`;
+
+export const guestCanvasesUrl = (shareId: string, threadId?: ThreadId) =>
+  `${GUEST_CANVASES_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}${threadQuerySuffix(threadId)}`;
+
+export const guestCanvasUrlEndpoint = (shareId: string, name: CanvasName, threadId?: ThreadId) =>
+  `${GUEST_CANVAS_URL_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&${GUEST_CANVAS_NAME_PARAM}=${encodeURIComponent(name)}${threadQuerySuffix(threadId)}`;
 
 /**
  * Why these files cannot go with one message, or null. The server checks the same limits; this
@@ -216,7 +283,7 @@ export function guestFilesProblem(
  * Image URLs for the thread's messages, which the timeline shows as previews. The map keeps its
  * identity while the rows do, because the timeline rebuilds its entries when it changes.
  */
-export function createGuestAttachmentUrls(shareId: string) {
+export function createGuestAttachmentUrls(shareId: string, threadId?: ThreadId) {
   let previousItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem> | null = null;
   let previous: ReadonlyMap<string, string> = new Map();
   return (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>): ReadonlyMap<string, string> => {
@@ -226,7 +293,8 @@ export function createGuestAttachmentUrls(shareId: string) {
       items.flatMap(({ item }) =>
         item.type === "user_message"
           ? item.attachments.map(
-              (attachment) => [attachment.id, guestAttachmentUrl(shareId, attachment.id)] as const,
+              (attachment) =>
+                [attachment.id, guestAttachmentUrl(shareId, attachment.id, threadId)] as const,
             )
           : [],
       ),

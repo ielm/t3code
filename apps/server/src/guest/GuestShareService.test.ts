@@ -176,10 +176,10 @@ const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
     creationSource: "web",
   });
   const guestShares = yield* GuestShareService.GuestShareService;
-  const { url } = yield* guestShares.create({ threadId });
+  const { url, share } = yield* guestShares.create({ threadId });
   assert.isTrue(url.startsWith("https://env.t3.test/guest#"));
   const credential = url.slice(url.indexOf("#") + 1);
-  return { orchestrator, guestShares, credential };
+  return { orchestrator, guestShares, credential, share };
 });
 const shareThread = shareThreadFor(threadId);
 
@@ -279,14 +279,25 @@ it.effect("starts a stream with the runs and items already in the thread", () =>
 
 it.effect("redeems only a short invite whose signature and share id are both current", () =>
   Effect.gen(function* () {
-    const { guestShares, credential: replaced } = yield* shareThread;
+    const {
+      orchestrator,
+      guestShares,
+      credential: revoked,
+      share: firstShare,
+    } = yield* shareThread;
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-first-share"),
+      threadId,
+      shareId: firstShare.id,
+    });
     const { url } = yield* guestShares.create({ threadId });
     const credential = url.slice(url.indexOf("#") + 1);
     assert.match(credential, /^[\w-]{22}\.[\w-]{22}$/);
 
     const [shareId, signature] = credential.split(".");
     const tampered = `${shareId}.${signature!.startsWith("A") ? "B" : "A"}${signature!.slice(1)}`;
-    for (const rejected of [tampered, replaced]) {
+    for (const rejected of [tampered, revoked]) {
       const error = yield* Effect.flip(guestShares.redeem({ credential: rejected, name: "Eve" }));
       assert.equal(error.reason, "invalid");
     }
@@ -1220,4 +1231,156 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
     yield* sentItem("item:later-image");
     assert.equal((yield* Effect.flip(guestShares.media(session, later))).reason, "unavailable");
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("supports reusable links with multiple guests and per-guest revocation", () =>
+  Effect.gen(function* () {
+    yield* Ref.set(hostname, "env.t3.test");
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const guestShares = yield* GuestShareService.GuestShareService;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-reusable-thread"),
+      threadId,
+      title: "Group review",
+      projectId: ProjectId.make("project:guest-share-service"),
+      worktreePath: null,
+      branch: null,
+      modelSelection: { instanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const { url, share } = yield* guestShares.create({ threadId, reusable: true });
+    const credential = url.slice(url.indexOf("#") + 1);
+
+    const alice = yield* guestShares.redeem({ credential, name: "Alice" });
+    const bob = yield* guestShares.redeem({ credential, name: "Bob" });
+
+    yield* guestShares.submit(alice.token, { shareId: share.id, text: "From Alice" }, []);
+    yield* guestShares.submit(bob.token, { shareId: share.id, text: "From Bob" }, []);
+
+    const [aliceView] = Array.from(
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(alice.token), 1)),
+    );
+    const [bobView] = Array.from(
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(bob.token), 1)),
+    );
+    assert.equal(aliceView?.type, "view");
+    assert.equal(bobView?.type, "view");
+    if (aliceView?.type === "view" && bobView?.type === "view") {
+      assert.deepEqual(
+        aliceView.view.messages.map((m) => m.text),
+        ["From Alice"],
+      );
+      assert.deepEqual(
+        bobView.view.messages.map((m) => m.text),
+        ["From Bob"],
+      );
+      // Removing Alice revokes only Alice while Bob stays connected.
+      yield* orchestrator.dispatch({
+        type: "thread.guest-share.close",
+        commandId: CommandId.make("kick-alice"),
+        threadId,
+        shareId: share.id,
+        guestId: aliceView.view.guestId,
+      });
+    }
+
+    assert.equal((yield* Effect.flip(guestShares.check(alice.token))).reason, "inactive");
+    yield* guestShares.check(bob.token);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("authorizes direct and nested subagents while refusing forks and unrelated threads", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares, credential } = yield* shareThread;
+    const { token: session } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const eventSink = yield* EventSink.EventSinkV2;
+
+    const childId = ThreadId.make("thread:guest-subagent-1");
+    const grandChildId = ThreadId.make("thread:guest-subagent-2");
+    const unrelatedId = ThreadId.make("thread:guest-unrelated");
+    const forkId = ThreadId.make("thread:guest-fork");
+    const now = yield* DateTime.now;
+
+    const subagentModelSelection = { instanceId, model: "gpt-5.1-codex" };
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-unrelated"),
+      threadId: unrelatedId,
+      title: "Private",
+      projectId: ProjectId.make("project:guest-share-service"),
+      worktreePath: null,
+      branch: null,
+      modelSelection: subagentModelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    const { thread: rootThread } = yield* orchestrator.getThreadRecords(threadId, []);
+    const seedLineageThread = (
+      id: ThreadId,
+      parentThreadId: ThreadId,
+      relationshipToParent: "subagent" | "fork",
+      title: string,
+    ) =>
+      eventSink.write({
+        events: [
+          {
+            id: EventId.make(`event:create:${id}`),
+            type: "thread.created",
+            threadId: id,
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: instanceId,
+            occurredAt: now,
+            payload: {
+              ...rootThread,
+              id,
+              title,
+              creationSource: "provider",
+              lineage: {
+                parentThreadId,
+                relationshipToParent,
+                rootThreadId: threadId,
+              },
+              guestShare: null,
+              guestShares: [],
+            },
+          },
+        ],
+      });
+
+    yield* seedLineageThread(childId, threadId, "subagent", "Explore repo");
+    yield* seedLineageThread(grandChildId, childId, "subagent", "Deep search");
+    yield* seedLineageThread(forkId, threadId, "fork", "Secret fork");
+
+    const authorizedChild = yield* guestShares.authorizeThread(session, childId);
+    assert.equal(authorizedChild.thread.id, childId);
+    const authorizedGrandChild = yield* guestShares.authorizeThread(session, grandChildId);
+    assert.equal(authorizedGrandChild.thread.id, grandChildId);
+
+    const [childView, childSnapshot] = Array.from(
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(session, childId), 2)),
+    );
+    assert.equal(childView?.type, "view");
+    if (childView?.type === "view") {
+      assert.equal(childView.view.title, "Explore repo");
+      assert.equal(childView.view.threadId, childId);
+    }
+    assert.equal(childSnapshot?.type, "thread");
+
+    // Forks and unrelated threads are strictly refused.
+    assert.equal(
+      (yield* Effect.flip(guestShares.authorizeThread(session, forkId))).reason,
+      "unavailable",
+    );
+    assert.equal(
+      (yield* Effect.flip(guestShares.authorizeThread(session, unrelatedId))).reason,
+      "unavailable",
+    );
+  }).pipe(Effect.provide(layerTest)),
 );

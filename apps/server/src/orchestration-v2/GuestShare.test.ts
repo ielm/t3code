@@ -115,16 +115,17 @@ it.effect("redeems a guest link once and sends each guest message once, with its
     assert.equal((yield* projections.getThreadShell(threadId))?.pendingGuestMessageCount, 1);
 
     const now = yield* DateTime.now;
-    const replacement = orchestrator.dispatch({
+    // Creating an additional guest link keeps existing shares and pending messages intact.
+    yield* orchestrator.dispatch({
       type: "thread.guest-share.open",
-      commandId: CommandId.make("replace-pending-share"),
+      commandId: CommandId.make("open-second-share"),
       threadId,
-      shareId: GuestShareId.make("share:replacement"),
+      shareId: GuestShareId.make("share:second"),
       host: "env.t3.test",
       expiresAt: DateTime.formatIso(DateTime.add(now, { hours: 24 })),
     });
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(replacement)));
     assert.equal((yield* projections.getThread(threadId)).guestShare?.id, shareId);
+    assert.equal((yield* projections.getThread(threadId)).guestShares?.length, 2);
     assert.equal((yield* projections.getThreadShell(threadId))?.pendingGuestMessageCount, 1);
 
     yield* sendGuestMessage(orchestrator, "send-1");

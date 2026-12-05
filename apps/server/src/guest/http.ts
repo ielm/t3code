@@ -1,5 +1,11 @@
 import {
+  CanvasName,
+  CanvasStreamItem,
+  CanvasUrlResult,
   GUEST_ATTACHMENT_ROUTE,
+  GUEST_CANVAS_NAME_PARAM,
+  GUEST_CANVAS_URL_ROUTE,
+  GUEST_CANVASES_ROUTE,
   GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_HISTORY_ROUTE,
   GUEST_ITEM_ROUTE,
@@ -7,6 +13,7 @@ import {
   GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
+  GUEST_THREAD_PARAM,
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
   GUEST_SHARE_TTL_MS,
@@ -18,17 +25,21 @@ import {
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, Multipart } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
+import * as CanvasHttp from "../canvas/CanvasHttp.ts";
+import * as CanvasService from "../canvas/CanvasService.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
@@ -44,6 +55,7 @@ const FILE_HEADERS = {
 
 const decodeRedeem = Schema.decodeUnknownEffect(GuestRedeemRequest);
 const decodeSubmit = Schema.decodeUnknownEffect(GuestSubmitRequest);
+const decodeCanvasName = Schema.decodeUnknownOption(CanvasName);
 // The owner's thread types hold DateTime values; the JSON codec writes them as strings.
 const encodeStreamEvent = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(GuestStreamEvent)),
@@ -53,6 +65,10 @@ const encodeOutputFrame = Schema.encodeEffect(
 );
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
+const encodeCanvasStreamItem = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(CanvasStreamItem)),
+);
+const encodeCanvasUrl = Schema.encodeEffect(Schema.toCodecJson(CanvasUrlResult));
 
 const errorResponse = (error: GuestShareAccessError) =>
   HttpServerResponse.json(
@@ -76,20 +92,29 @@ const badRequest = HttpServerResponse.json(
   { status: 400, headers: NO_STORE },
 );
 
+const queryParam = (request: HttpServerRequest.HttpServerRequest, name: string) =>
+  new URLSearchParams(request.url.split("?", 2)[1] ?? "").get(name);
+
 const sessionFor = (request: HttpServerRequest.HttpServerRequest, shareId: string | null) =>
   shareId === null ? "" : (request.cookies[guestSessionCookieName(shareId)] ?? "");
 
 const requestedShareId = (request: HttpServerRequest.HttpServerRequest) =>
-  new URLSearchParams(request.url.split("?", 2)[1] ?? "").get(GUEST_SHARE_PARAM);
+  queryParam(request, GUEST_SHARE_PARAM);
 
 /** The session for the share the request names in `?share=`. */
 const sessionToken = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
   sessionFor(request, requestedShareId(request)),
 );
 
+/** Optional descendant subagent thread id named in `?thread=`. */
+const targetThreadParam = Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
+  const raw = queryParam(request, GUEST_THREAD_PARAM)?.trim();
+  return raw ? ThreadId.make(raw) : undefined;
+});
+
 /** The `?item=` a per-item route names. */
 const itemParam = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
-  new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("item"),
+  queryParam(request, "item"),
 );
 
 // Guest JSON bodies are a name or one message; anyone who can reach the tunnel can post them.
@@ -205,7 +230,7 @@ const streamRoute = HttpRouter.add(
   `${GUEST_ROUTE_PREFIX}/stream`,
   Effect.gen(function* () {
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.stream(yield* sessionToken).pipe(
+    return yield* guestShares.stream(yield* sessionToken, yield* targetThreadParam).pipe(
       Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
       Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
@@ -236,7 +261,7 @@ const renderRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.render(yield* sessionToken, itemId).pipe(
+    return yield* guestShares.render(yield* sessionToken, itemId, yield* targetThreadParam).pipe(
       Effect.flatMap(({ path, title }) =>
         assetFileResponse({ path, mimeType: "text/html", fileName: htmlRenderFileName(title) }),
       ),
@@ -254,7 +279,7 @@ const itemRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.item(yield* sessionToken, itemId).pipe(
+    return yield* guestShares.item(yield* sessionToken, itemId, yield* targetThreadParam).pipe(
       Effect.flatMap((result) =>
         encodeItem(result).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
@@ -271,10 +296,10 @@ const historyRoute = HttpRouter.add(
   GUEST_HISTORY_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const cursor = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("cursor");
+    const cursor = queryParam(request, "cursor");
     if (!cursor) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.history(yield* sessionToken, cursor).pipe(
+    return yield* guestShares.history(yield* sessionToken, cursor, yield* targetThreadParam).pipe(
       Effect.flatMap((page) =>
         encodeHistoryPage(page).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
@@ -295,10 +320,12 @@ const commandOutputRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.commandOutput(yield* sessionToken, itemId).pipe(
-      Effect.map((frames) => eventStreamResponse(frames, encodeOutputFrame)),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-    );
+    return yield* guestShares
+      .commandOutput(yield* sessionToken, itemId, yield* targetThreadParam)
+      .pipe(
+        Effect.map((frames) => eventStreamResponse(frames, encodeOutputFrame)),
+        Effect.catchTags({ GuestShareAccessError: errorResponse }),
+      );
   }),
 );
 
@@ -309,27 +336,29 @@ const attachmentRoute = HttpRouter.add(
   GUEST_ATTACHMENT_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const attachmentId = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("id");
+    const attachmentId = queryParam(request, "id");
     if (!attachmentId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.attachment(yield* sessionToken, attachmentId).pipe(
-      Effect.flatMap(({ path, attachment }) =>
-        HttpServerResponse.file(path, {
-          headers: {
-            ...FILE_HEADERS,
-            ...(attachment.type === "image" &&
-            isProviderSendTurnSupportedImageMimeType(attachment.mimeType)
-              ? { "content-type": attachment.mimeType }
-              : {
-                  "content-type": "application/octet-stream",
-                  "content-disposition": downloadContentDisposition(attachment.name),
-                }),
-          },
-        }),
-      ),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-      Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
-    );
+    return yield* guestShares
+      .attachment(yield* sessionToken, attachmentId, yield* targetThreadParam)
+      .pipe(
+        Effect.flatMap(({ path, attachment }) =>
+          HttpServerResponse.file(path, {
+            headers: {
+              ...FILE_HEADERS,
+              ...(attachment.type === "image" &&
+              isProviderSendTurnSupportedImageMimeType(attachment.mimeType)
+                ? { "content-type": attachment.mimeType }
+                : {
+                    "content-type": "application/octet-stream",
+                    "content-disposition": downloadContentDisposition(attachment.name),
+                  }),
+            },
+          }),
+        ),
+        Effect.catchTags({ GuestShareAccessError: errorResponse }),
+        Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
+      );
   }),
 );
 
@@ -339,7 +368,7 @@ const mediaRoute = HttpRouter.add(
   GUEST_MEDIA_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const path = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("path");
+    const path = queryParam(request, "path");
     if (!path) return yield* badRequest;
     const guestShares = yield* GuestShareService;
     return yield* guestShares.media(yield* sessionToken, path).pipe(
@@ -350,6 +379,56 @@ const mediaRoute = HttpRouter.add(
       Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
     );
   }),
+);
+
+// Streams live canvas snapshots for the shared thread (or an authorized subagent) until the share ends.
+const canvasesRoute = HttpRouter.add(
+  "GET",
+  GUEST_CANVASES_ROUTE,
+  Effect.gen(function* () {
+    const guestShares = yield* GuestShareService;
+    const canvases = yield* CanvasService.CanvasService;
+    const session = yield* sessionToken;
+    const targetThreadId = yield* targetThreadParam;
+    const [{ thread }, untilEnded] = yield* Effect.all([
+      guestShares.authorizeThread(session, targetThreadId),
+      guestShares.watchShareEnded(session),
+    ]);
+    const stream = canvases.stream(thread.id).pipe(
+      Stream.catchCause(() => Stream.empty),
+      Stream.interruptWhen(untilEnded),
+    );
+    return eventStreamResponse(stream, encodeCanvasStreamItem);
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
+);
+
+// Mints a signed sandboxed canvas URL bound to the share's own HTTPS origin.
+const canvasUrlRoute = HttpRouter.add(
+  "GET",
+  GUEST_CANVAS_URL_ROUTE,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawName = queryParam(request, GUEST_CANVAS_NAME_PARAM);
+    const decodedName = rawName === null ? null : decodeCanvasName(rawName);
+    if (decodedName === null || decodedName._tag === "None") return yield* badRequest;
+    const guestShares = yield* GuestShareService;
+    const canvasHttp = yield* CanvasHttp.CanvasHttp;
+    const { thread, share } = yield* guestShares.authorizeThread(
+      yield* sessionToken,
+      yield* targetThreadParam,
+    );
+    const minted = yield* canvasHttp
+      .mintUrl({
+        threadId: thread.id,
+        name: decodedName.value,
+        origin: `https://${share.host}`,
+      })
+      .pipe(Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })));
+    const encoded = yield* encodeCanvasUrl(minted).pipe(
+      Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
+    );
+    return HttpServerResponse.jsonUnsafe(encoded, { headers: NO_STORE });
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 export const layer = Layer.mergeAll(
@@ -363,4 +442,6 @@ export const layer = Layer.mergeAll(
   commandOutputRoute,
   attachmentRoute,
   mediaRoute,
+  canvasesRoute,
+  canvasUrlRoute,
 );

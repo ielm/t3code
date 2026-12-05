@@ -4595,11 +4595,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // Deleted after the share change commits: the files of waiting messages it dismissed or dropped.
   const releaseGuestAttachments = (
     command: { readonly commandId: CommandId; readonly threadId: ThreadId },
-    before: OrchestrationV2AppThread["guestShare"],
-    after: OrchestrationV2AppThread["guestShare"],
+    before: Pick<OrchestrationV2AppThread, "guestShare" | "guestShares">,
+    after: Pick<OrchestrationV2AppThread, "guestShare" | "guestShares">,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) => {
-    const attachmentIds = releasedGuestAttachmentIds(before ?? null, after ?? null);
+    const attachmentIds = releasedGuestAttachmentIds(before, after);
     return attachmentIds.length === 0
       ? Effect.void
       : Ref.update(effects, (existing) => [
@@ -4653,7 +4653,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: decided.success,
     });
-    yield* releaseGuestAttachments(command, thread.guestShare, decided.success.guestShare, effects);
+    yield* releaseGuestAttachments(command, thread, decided.success, effects);
   });
 
   // Emitted before the message so the send and the status change commit together, and so
@@ -5384,6 +5384,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
+            guestShares: [],
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             updatedAt: now,
           };
@@ -6077,8 +6078,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: updatedThread,
     });
-    // Archiving ends the guest share, so its waiting files go too.
-    yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
+    // Archiving ends the guest shares, so their waiting files go too.
+    yield* releaseGuestAttachments(command, thread, updatedThread, effects);
 
     if (
       command.type === "thread.model-selection.set" &&
