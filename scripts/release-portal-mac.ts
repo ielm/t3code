@@ -33,6 +33,12 @@ const EXPECTED_BUNDLE_ID = "com.ielm.portal";
 const EXPECTED_PRODUCT_NAME = "Portal";
 const MAC_ARCHES = ["arm64", "x64"] as const;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+export const PORTAL_T3_CONNECT_PUBLIC_DEFAULTS = {
+  T3CODE_CLERK_PUBLISHABLE_KEY: "pk_live_Y2xlcmsudDMuY29kZXMk",
+  T3CODE_CLERK_JWT_TEMPLATE: "t3-relay",
+  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "hzxSgY2cH10sDU2r",
+  T3CODE_RELAY_URL: "https://relay.t3.codes",
+} as const;
 const STARTER_CANVAS_SENTINEL_PARTS = [
   "apps",
   "server",
@@ -79,6 +85,24 @@ export interface PortalMacSigningEnv {
   readonly appleApiKeyId: string;
   readonly appleApiIssuer: string;
   readonly updateRepository: string;
+}
+
+export function resolvePortalT3ConnectEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Record<keyof typeof PORTAL_T3_CONNECT_PUBLIC_DEFAULTS, string> {
+  return {
+    T3CODE_CLERK_PUBLISHABLE_KEY:
+      env.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ||
+      PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_CLERK_PUBLISHABLE_KEY,
+    T3CODE_CLERK_JWT_TEMPLATE:
+      env.T3CODE_CLERK_JWT_TEMPLATE?.trim() ||
+      PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_CLERK_JWT_TEMPLATE,
+    T3CODE_CLERK_CLI_OAUTH_CLIENT_ID:
+      env.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() ||
+      PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID,
+    T3CODE_RELAY_URL:
+      env.T3CODE_RELAY_URL?.trim() || PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_RELAY_URL,
+  };
 }
 
 export function validateReleaseVersion(version: string): string | undefined {
@@ -464,6 +488,7 @@ const buildMacArchitecture = Effect.fn("releasePortalMac.buildMacArchitecture")(
   );
   const buildEnv: Record<string, string | undefined> = {
     ...process.env,
+    ...resolvePortalT3ConnectEnv(process.env),
     CSC_NAME: input.signing.cscName,
     T3CODE_APPLE_TEAM_ID: input.signing.appleTeamId,
     APPLE_API_KEY: input.signing.appleApiKeyPath,
@@ -593,6 +618,7 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
       `[portal-mac] Building shared web/server/desktop bundles (${validatedVersion})...`,
     );
     yield* buildDesktopBundles(repoRoot, validatedVersion, input.verbose, {
+      ...resolvePortalT3ConnectEnv(process.env),
       T3CODE_DESKTOP_UPDATE_REPOSITORY: signing.updateRepository,
     });
   }

@@ -8,12 +8,28 @@ import {
   computeFileSha512AndSize,
   expandHomePath,
   parsePortalReleaseEnv,
+  PORTAL_T3_CONNECT_PUBLIC_DEFAULTS,
   refreshManifestChecksums,
   resolveDeveloperIdIdentity,
+  resolvePortalT3ConnectEnv,
   validateReleaseVersion,
 } from "./release-portal-mac.ts";
 
 describe("release-portal-mac", () => {
+  it("defaults T3 Connect public identifiers while honoring env overrides", () => {
+    expect(resolvePortalT3ConnectEnv({})).toEqual(PORTAL_T3_CONNECT_PUBLIC_DEFAULTS);
+    expect(
+      resolvePortalT3ConnectEnv({
+        T3CODE_RELAY_URL: " https://relay.example.test ",
+        T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_override",
+      }),
+    ).toEqual({
+      ...PORTAL_T3_CONNECT_PUBLIC_DEFAULTS,
+      T3CODE_RELAY_URL: "https://relay.example.test",
+      T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_override",
+    });
+  });
+
   it("validates semver release versions", () => {
     expect(validateReleaseVersion("0.1.13001")).toBe("0.1.13001");
     expect(validateReleaseVersion(" 0.1.13002-rc.1 ")).toBe("0.1.13002-rc.1");
