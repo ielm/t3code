@@ -39,6 +39,7 @@ interface PortalIosSigningEnv {
   readonly appleApiKeyPath: string;
   readonly appleApiKeyId: string;
   readonly appleApiIssuer: string;
+  readonly provisioningProfile: string | null;
 }
 
 const RepoRoot = Effect.service(Path.Path).pipe(
@@ -59,18 +60,43 @@ function parseIosSigningEnv(
   ] as const;
   const missing = required.filter((key) => read(key).length === 0);
   if (missing.length > 0) return { missing };
+  const provisioningProfile = read("T3CODE_IOS_PROVISIONING_PROFILE");
   return {
     appleTeamId: read("T3CODE_APPLE_TEAM_ID"),
     appleApiKeyPath: expandHomePath(read("APPLE_API_KEY"), homeDir),
     appleApiKeyId: read("APPLE_API_KEY_ID"),
     appleApiIssuer: read("APPLE_API_ISSUER"),
+    provisioningProfile: provisioningProfile.length > 0 ? provisioningProfile : null,
   };
+}
+
+function escapePlistXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
 }
 
 function buildExportOptionsPlist(options: {
   readonly teamId: string;
   readonly upload: boolean;
+  readonly bundleId: string;
+  readonly provisioningProfile: string | null;
 }): string {
+  const manualSigningEntries = options.provisioningProfile
+    ? `  <key>signingStyle</key>
+  <string>manual</string>
+  <key>signingCertificate</key>
+  <string>Apple Distribution</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>${escapePlistXml(options.bundleId)}</key>
+    <string>${escapePlistXml(options.provisioningProfile)}</string>
+  </dict>`
+    : `  <key>signingStyle</key>
+  <string>automatic</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -79,10 +105,9 @@ function buildExportOptionsPlist(options: {
   <string>${options.upload ? "upload" : "export"}</string>
   <key>method</key>
   <string>app-store-connect</string>
-  <key>signingStyle</key>
-  <string>automatic</string>
+${manualSigningEntries}
   <key>teamID</key>
-  <string>${options.teamId}</string>
+  <string>${escapePlistXml(options.teamId)}</string>
   <key>stripSwiftSymbols</key>
   <true/>
   <key>uploadSymbols</key>
@@ -180,6 +205,12 @@ const releasePortalIosCommand = Command.make(
     skipPrebuild: Flag.Boolean("skip-prebuild").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Reuse existing apps/mobile/ios project without running expo prebuild."),
+    ),
+    provisioningProfile: Flag.String("provisioning-profile").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Manual App Store provisioning profile name for com.ielm.portal (or set T3CODE_IOS_PROVISIONING_PROFILE in release.env).",
+      ),
     ),
     verbose: Flag.Boolean("verbose").pipe(
       Flag.withDefault(false),
@@ -283,8 +314,11 @@ const releasePortalIosCommand = Command.make(
     const exportPath = path.join(releaseDir, "export");
     const exportOptionsPath = path.join(releaseDir, "ExportOptions.plist");
 
+    const provisioningProfile =
+      Option.getOrElse(args.provisioningProfile, () => signing.provisioningProfile ?? "").trim() ||
+      null;
     const ascAuthArgs = [
-      "-allowProvisioningUpdates",
+      ...(provisioningProfile ? [] : ["-allowProvisioningUpdates"]),
       "-authenticationKeyPath",
       signing.appleApiKeyPath,
       "-authenticationKeyID",
@@ -292,6 +326,11 @@ const releasePortalIosCommand = Command.make(
       "-authenticationKeyIssuerID",
       signing.appleApiIssuer,
     ];
+    // Prepend /usr/bin so Xcode's /usr/bin/rsync -E does not invoke Homebrew GNU rsync as its server.
+    const xcodeExportEnv: Record<string, string> = {
+      ...buildEnv,
+      PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${process.env.PATH ?? ""}`,
+    };
 
     yield* Effect.logInfo(`[portal-ios] Archiving Portal.xcworkspace -> ${archivePath}...`);
     yield* runCommand({
@@ -309,6 +348,8 @@ const releasePortalIosCommand = Command.make(
         "-archivePath",
         archivePath,
         `DEVELOPMENT_TEAM=${signing.appleTeamId}`,
+        `MARKETING_VERSION=${validVersion}`,
+        `CURRENT_PROJECT_VERSION=${buildNumber}`,
         "CODE_SIGN_STYLE=Automatic",
         "CODE_SIGNING_ALLOWED=NO",
         "archive",
@@ -323,6 +364,8 @@ const releasePortalIosCommand = Command.make(
       buildExportOptionsPlist({
         teamId: signing.appleTeamId,
         upload: !args.skipUpload,
+        bundleId: "com.ielm.portal",
+        provisioningProfile,
       }),
     );
 
@@ -345,7 +388,7 @@ const releasePortalIosCommand = Command.make(
         ...ascAuthArgs,
       ],
       cwd: iosRoot,
-      env: buildEnv,
+      env: xcodeExportEnv,
       verbose: args.verbose,
     });
 
