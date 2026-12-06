@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
+import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -109,6 +110,10 @@ function PairingForm({
   const [scannerLocked, setScannerLocked] = useState(false);
   // A good scan parks the camera so it can't re-read the code over later edits.
   const [scanComplete, setScanComplete] = useState(false);
+  const cloudConfigured = hasCloudPublicConfig();
+  const [showDirectPairing, setShowDirectPairing] = useState(
+    () => !cloudConfigured || linked !== null || routePairingUrl.length > 0,
+  );
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -152,37 +157,8 @@ function PairingForm({
     );
   };
 
-  const handleQrScan = ({ data }: { readonly data: string }) => {
-    if (scannerLocked) {
-      return;
-    }
-
-    setScannerLocked(true);
-
-    try {
-      const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
-      setHostInput(host);
-      setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
-      setScanComplete(true);
-      setScannerLocked(false);
-    } catch (error) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Dialog.alert(
-        gt`Invalid QR code`,
-        error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
-          : gt`Scanned QR code was not recognized.`,
-      );
-      setTimeout(() => {
-        setScannerLocked(false);
-      }, 600);
-    }
-  };
-
-  const handleSubmit = async () => {
-    const pairingUrl = buildPairingUrl(hostInput, codeInput);
+  const submitPairing = async (host: string, code: string) => {
+    const pairingUrl = buildPairingUrl(host, code);
     setOwnAttempt(true);
     setSubmitError(null);
     setIsSubmitting(true);
@@ -208,23 +184,61 @@ function PairingForm({
     }
   };
 
+  const handleQrScan = ({ data }: { readonly data: string }) => {
+    if (scannerLocked) {
+      return;
+    }
+
+    setScannerLocked(true);
+
+    try {
+      const pairingUrl = extractPairingUrlFromQrPayload(data);
+      const { host, code } = parsePairingUrl(pairingUrl);
+      setHostInput(host);
+      setCodeInput(code);
+      onChangeConnectionPairingUrl(pairingUrl);
+      setScanComplete(true);
+      setScannerLocked(false);
+      void submitPairing(host, code);
+    } catch (error) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Dialog.alert(
+        gt`Invalid QR code`,
+        error instanceof Error
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : gt`Scanned QR code was not recognized.`,
+      );
+      setTimeout(() => {
+        setScannerLocked(false);
+      }, 600);
+    }
+  };
+
+  const handleSubmit = async () => {
+    await submitPairing(hostInput, codeInput);
+  };
+
   return (
     <SettingsScreen
       title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
-      actions={[
-        {
-          accessibilityLabel: connecting
-            ? gt({ context: "connection status" })`Connecting`
-            : gt`Add environment`,
-          loading: connecting,
-          icon: "checkmark",
-          tintColor: headerIconColor,
-          disabled: connectDisabled,
-          onPress: () => {
-            void handleSubmit();
-          },
-        },
-      ]}
+      actions={
+        showDirectPairing
+          ? [
+              {
+                accessibilityLabel: connecting
+                  ? gt({ context: "connection status" })`Connecting`
+                  : gt`Add environment`,
+                loading: connecting,
+                icon: "checkmark",
+                tintColor: headerIconColor,
+                disabled: connectDisabled,
+                onPress: () => {
+                  void handleSubmit();
+                },
+              },
+            ]
+          : undefined
+      }
     >
       <ScrollView
         nestedScrollEnabled
@@ -240,59 +254,83 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
-          <PairingScanCard
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
-            onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
-          />
+          {cloudConfigured && !linked ? <PortalConnectSection /> : null}
 
-          <View collapsable={false} className="gap-2">
-            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              <T>Or enter it</T>
-            </Text>
-            <View
-              collapsable={false}
-              className={cn(
-                "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
-                pairingConnectionError ? "border-danger-foreground" : "border-transparent",
-              )}
-            >
-              <PairingInputRow
-                label={gt`Address`}
-                keyboardType="url"
-                placeholder="192.168.1.100:3773"
-                value={hostInput}
-                onChangeText={handleHostChange}
-              />
-              <View className="ml-4 border-t border-border-subtle" />
-              <PairingInputRow
-                label={gt({ context: "pairing code field" })`Code`}
-                placeholder={gt`Pairing code`}
-                returnKeyType="go"
-                value={codeInput}
-                onChangeText={handleCodeChange}
-                onSubmitEditing={() => {
-                  if (!connectDisabled) void handleSubmit();
-                }}
+          {showDirectPairing ? (
+            <>
+              <View collapsable={false} className="gap-2">
+                {cloudConfigured && !linked ? (
+                  <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+                    <T>Direct pairing (LAN, Tailscale, or QR)</T>
+                  </Text>
+                ) : null}
+                <PairingScanCard
+                  cameraActive={
+                    cameraPermission?.granted === true && screenFocused && !scanComplete
+                  }
+                  onScan={handleQrScan}
+                  onScanPress={() => {
+                    void handleScanPress();
+                  }}
+                />
+              </View>
+
+              <View collapsable={false} className="gap-2">
+                <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+                  <T>Or enter address manually</T>
+                </Text>
+                <View
+                  collapsable={false}
+                  className={cn(
+                    "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
+                    pairingConnectionError ? "border-danger-foreground" : "border-transparent",
+                  )}
+                >
+                  <PairingInputRow
+                    label={gt`Address`}
+                    keyboardType="url"
+                    placeholder="192.168.1.100:3773"
+                    value={hostInput}
+                    onChangeText={handleHostChange}
+                  />
+                  <View className="ml-4 border-t border-border-subtle" />
+                  <PairingInputRow
+                    label={gt({ context: "pairing code field" })`Code`}
+                    placeholder={gt`Pairing code`}
+                    returnKeyType="go"
+                    value={codeInput}
+                    onChangeText={handleCodeChange}
+                    onSubmitEditing={() => {
+                      if (!connectDisabled) void handleSubmit();
+                    }}
+                  />
+                </View>
+                <Text
+                  accessibilityLiveRegion="polite"
+                  className={cn(
+                    "px-4 text-sm leading-normal",
+                    pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
+                  )}
+                >
+                  {pairingConnectionError ??
+                    (linked
+                      ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+                      : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <View collapsable={false} className="gap-2">
+              <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+                <T>Advanced</T>
+              </Text>
+              <ListRow
+                label={gt`Direct pairing (LAN, Tailscale, or QR)`}
+                description={gt`Connect directly over local Wi-Fi or Tailscale instead of Portal Connect.`}
+                onPress={() => setShowDirectPairing(true)}
               />
             </View>
-            <Text
-              accessibilityLiveRegion="polite"
-              className={cn(
-                "px-4 text-sm leading-normal",
-                pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
-              )}
-            >
-              {pairingConnectionError ??
-                (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
-            </Text>
-          </View>
-
-          {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
+          )}
         </View>
       </ScrollView>
     </SettingsScreen>
@@ -385,14 +423,14 @@ function PairingScanCard(props: {
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt`Scan the code from ${{ command: "t3 pair" }} or desktop Connections settings`}
+          {gt`Scan the QR code from desktop Settings → Sharing & access`}
         </Text>
       </View>
     </Pressable>
   );
 }
 
-function T3ConnectSection() {
+function PortalConnectSection() {
   const gt = useGT();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const navigation = useNavigation();
@@ -406,7 +444,7 @@ function T3ConnectSection() {
   return (
     <View collapsable={false} className="gap-2">
       <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-        <T>Or use the managed relay</T>
+        <T>Portal Connect</T>
       </Text>
       {isSignedIn ? (
         <CloudEnvironmentRows
@@ -416,12 +454,26 @@ function T3ConnectSection() {
           showHeader={false}
         />
       ) : (
-        <ListRow
-          label={gt`Sign in to ${{ product: "T3 Connect" }}`}
-          description={gt`Reach your machines from anywhere, no network setup.`}
-          disabled={!isLoaded}
-          onPress={() => navigation.navigate("SettingsAuth")}
-        />
+        <View collapsable={false} className="gap-3.5 rounded-[26px] bg-grouped-card p-5">
+          <View collapsable={false} className="gap-1.5">
+            <Text className="text-base font-t3-bold text-foreground">
+              <T>Connect your computers automatically</T>
+            </Text>
+            <Text className="text-sm leading-normal text-foreground-muted">
+              <T>
+                Sign in with your Portal account to reach your machines from anywhere. No QR codes,
+                Tailscale, or network setup required.
+              </T>
+            </Text>
+          </View>
+          <Button
+            label={gt`Sign in to Portal`}
+            tone="primary"
+            fullWidth
+            disabled={!isLoaded}
+            onPress={() => navigation.navigate("SettingsAuth")}
+          />
+        </View>
       )}
     </View>
   );

@@ -98,10 +98,12 @@ function CloudEnvironmentRowsContent(
   const showHeader = props.showHeader ?? true;
 
   return (
-    <View collapsable={false} className={cn("gap-3", showHeader && "mt-5")}>
+    <View collapsable={false} className={cn("gap-3", showHeader && "mb-5")}>
       {showHeader ? (
         <View className="px-1">
-          <Text className="text-sm font-t3-bold uppercase text-foreground-muted">T3 Connect</Text>
+          <Text className="text-sm font-t3-bold uppercase text-foreground-muted">
+            <T>Portal Connect</T>
+          </Text>
         </View>
       ) : null}
 
@@ -146,7 +148,14 @@ function CloudEnvironmentRowsContent(
       ) : controller.relayDiscovery.error ? null : (
         <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
           <Text className="text-sm leading-normal text-foreground-muted">
-            <T>No additional linked cloud environments.</T>
+            {props.connectedCloudEnvironments.length > 0 ? (
+              <T>All linked computers are already connected.</T>
+            ) : (
+              <T>
+                No linked computers yet. Open Portal on your Mac or PC, sign in, and turn on Portal
+                Connect in Settings → Sharing &amp; access.
+              </T>
+            )}
           </Text>
         </View>
       )}
@@ -156,7 +165,7 @@ function CloudEnvironmentRowsContent(
       !controller.relayDiscovery.isRefreshing ? (
         <View collapsable={false} className="gap-3 rounded-[24px] bg-grouped-card p-5">
           <Text className="text-base font-t3-bold text-foreground">
-            {gt`Could not load ${{ product: "T3 Connect" }} environments`}
+            {gt`Could not load ${{ product: "Portal Connect" }} environments`}
           </Text>
           <Text className="text-sm text-foreground-muted">{controller.relayDiscovery.error}</Text>
           {controller.relayDiscovery.errorTraceId ? (

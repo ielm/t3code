@@ -1,12 +1,24 @@
 const PRODUCT_NAME = "Portal";
-// Match "T3 Code" and German hyphenated compounds like "T3-Code-Server", while keeping
-// external product names like "T3 Code for GitHub" intact.
+const CONNECT_NAME = "Portal Connect";
+// Match "T3 Code", "T3 Connect", "T3 Account", "T3 account", and "T3 server"
+// (including German hyphenated compounds like "T3-Code-Server"), while keeping
+// external product names like "T3 Code for GitHub" and lowercase CLI commands intact.
 const PRODUCT_NAME_PATTERN = /\bT3[ -]Code\b(?! for GitHub)/g;
+const CONNECT_NAME_PATTERN = /\bT3[ -]Connect\b/g;
+const ACCOUNT_NAME_PATTERN = /\bT3[ -]Account\b/g;
+const ACCOUNT_LOWER_PATTERN = /\bT3 account\b/g;
+const SERVER_NAME_PATTERN = /\bT3 server\b/g;
 
 export function rebrandProductCopy(text: string): string {
-  return text.includes("T3 Code") || text.includes("T3-Code")
-    ? text.replace(PRODUCT_NAME_PATTERN, PRODUCT_NAME)
-    : text;
+  if (!text.includes("T3 ") && !text.includes("T3-")) {
+    return text;
+  }
+  return text
+    .replace(PRODUCT_NAME_PATTERN, PRODUCT_NAME)
+    .replace(CONNECT_NAME_PATTERN, CONNECT_NAME)
+    .replace(ACCOUNT_NAME_PATTERN, "Portal Account")
+    .replace(ACCOUNT_LOWER_PATTERN, "Portal account")
+    .replace(SERVER_NAME_PATTERN, "Portal server");
 }
 
 function rebrandCatalogValue(value: unknown): unknown {

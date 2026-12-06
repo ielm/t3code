@@ -5,10 +5,19 @@ import { initializeGT, m as gtM, onLocaleChange, setLocale } from "gt-i18n";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 
 const PRODUCT_NAME_PATTERN = /\bT3[ -]Code\b(?! for GitHub)/g;
+const CONNECT_NAME_PATTERN = /\bT3[ -]Connect\b/g;
+const ACCOUNT_NAME_PATTERN = /\bT3[ -]Account\b/g;
+const ACCOUNT_LOWER_PATTERN = /\bT3 account\b/g;
+const SERVER_NAME_PATTERN = /\bT3 server\b/g;
 
 const rebrandProductCopy = (text: string): string =>
-  text.includes("T3 Code") || text.includes("T3-Code")
-    ? text.replace(PRODUCT_NAME_PATTERN, "Portal")
+  text.includes("T3 ") || text.includes("T3-")
+    ? text
+        .replace(PRODUCT_NAME_PATTERN, "Portal")
+        .replace(CONNECT_NAME_PATTERN, "Portal Connect")
+        .replace(ACCOUNT_NAME_PATTERN, "Portal Account")
+        .replace(ACCOUNT_LOWER_PATTERN, "Portal account")
+        .replace(SERVER_NAME_PATTERN, "Portal server")
     : text;
 
 /**

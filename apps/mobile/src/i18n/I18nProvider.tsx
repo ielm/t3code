@@ -8,11 +8,18 @@ import { View } from "react-native";
 import { mobilePreferencesAtom } from "../state/preferences";
 import { FormattingLocaleContext } from "./formattingLocale";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
+import { enablePortalRebrand } from "./messages";
+import { rebrandCatalog, rebrandEnglishOverrides } from "./portalBrand";
 
-// Committed catalogs, so forks and offline installs never reach GT's CDN. English is the source.
+// Sentinel source locale distinct from "en" so GT looks up Portal's English overrides
+// while keeping locale="en" for Intl formatting and falling back to source English otherwise.
+const SOURCE_LOCALE_SENTINEL = "la";
+
+// Committed catalogs, so forks and offline installs never reach GT's CDN.
 // Required on demand: Metro runs every statically imported module at startup, and only one
 // locale's catalog is ever used.
 const CATALOGS: Readonly<Record<string, () => unknown>> = {
+  en: () => require("./translations/en.json"),
   es: () => require("./translations/es.json"),
   zh: () => require("./translations/zh.json"),
   "pt-BR": () => require("./translations/pt-BR.json"),
@@ -25,10 +32,16 @@ const CATALOGS: Readonly<Record<string, () => unknown>> = {
   sv: () => require("./translations/sv.json"),
 };
 
+enablePortalRebrand();
+
 initializeGT({
-  defaultLocale: DEFAULT_LOCALE,
+  defaultLocale: SOURCE_LOCALE_SENTINEL,
   locales: [...SUPPORTED_LOCALES],
-  loadTranslations: async (locale: string) => CATALOGS[locale]?.() ?? {},
+  loadTranslations: async (locale: string) => {
+    const raw = CATALOGS[locale]?.();
+    if (!raw) return {};
+    return locale === DEFAULT_LOCALE ? rebrandEnglishOverrides(raw) : rebrandCatalog(raw);
+  },
 });
 
 export function useLanguagePreference(): string {

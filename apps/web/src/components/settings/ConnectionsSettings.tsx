@@ -3,7 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, GlobeIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -1281,39 +1281,68 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     (accessPolicy !== undefined && isManagedSettingPath(accessPolicy, "enablePreviewTunnel")
       ? gt`Managed by ${{ organization: accessPolicy.organization }}.`
       : undefined);
+  const cloudConfigured = hasCloudPublicConfig();
+  const directNetworkSummary =
+    tailscaleHttpsEndpoint?.status === "available"
+      ? gt`Tailscale HTTPS active`
+      : isLocalBackendNetworkAccessible
+        ? gt`Local network active`
+        : gt`Off · Optional when using Portal Connect`;
+  const renderConnectPhoneSection = (embedded: boolean) =>
+    canManageLocalBackend && desktopBridge && canWriteAccess && accessEnvironmentId !== null ? (
+      <ConnectPhoneSection
+        embedded={embedded}
+        environmentId={accessEnvironmentId}
+        networkAccessible={isLocalBackendNetworkAccessible}
+        isUpdatingNetworkAccess={isUpdatingDesktopServerExposure}
+        networkAccessReady={desktopServerExposureState !== null}
+        remoteClientsDenial={remoteClientsDenial}
+        endpoints={visibleDesktopAdvertisedEndpoints}
+        tailscaleHttpsEndpoint={tailscaleHttpsEndpoint}
+        isUpdatingTailscaleServe={isUpdatingTailscaleServe}
+        delegatableScopes={currentSessionScopes ?? []}
+        activePairingLinkIds={
+          canReadAccess && authAccessChanges.data?.type === "snapshot"
+            ? new Set(visibleDesktopPairingLinks.map((link) => link.id))
+            : null
+        }
+        clientSessionIds={
+          canReadAccess && authAccessChanges.data?.type === "snapshot"
+            ? new Set(desktopClientSessions.map((session) => session.sessionId))
+            : null
+        }
+        onEnableNetworkAccess={() => setPendingDesktopServerExposureMode("network-accessible")}
+        onSetupTailscaleServe={handleStartTailscaleServeSetup}
+        onPairingLinkCreated={handlePairingLinkCreated}
+      />
+    ) : null;
   const primarySettings = (
     <>
       {accessEnvironmentPicker}
       {accessEnvironmentId !== null ? (
         <>
-          {canManageLocalBackend && desktopBridge && canWriteAccess ? (
-            <ConnectPhoneSection
-              environmentId={accessEnvironmentId}
-              networkAccessible={isLocalBackendNetworkAccessible}
-              isUpdatingNetworkAccess={isUpdatingDesktopServerExposure}
-              networkAccessReady={desktopServerExposureState !== null}
-              remoteClientsDenial={remoteClientsDenial}
-              endpoints={visibleDesktopAdvertisedEndpoints}
-              tailscaleHttpsEndpoint={tailscaleHttpsEndpoint}
-              isUpdatingTailscaleServe={isUpdatingTailscaleServe}
-              delegatableScopes={currentSessionScopes ?? []}
-              activePairingLinkIds={
-                canReadAccess && authAccessChanges.data?.type === "snapshot"
-                  ? new Set(visibleDesktopPairingLinks.map((link) => link.id))
-                  : null
-              }
-              clientSessionIds={
-                canReadAccess && authAccessChanges.data?.type === "snapshot"
-                  ? new Set(desktopClientSessions.map((session) => session.sessionId))
-                  : null
-              }
-              onEnableNetworkAccess={() =>
-                setPendingDesktopServerExposureMode("network-accessible")
-              }
-              onSetupTailscaleServe={handleStartTailscaleServeSetup}
-              onPairingLinkCreated={handlePairingLinkCreated}
-            />
+          {cloudConfigured && (canReadRelay || canManageRelay) ? (
+            <SettingsSection
+              id="portal-connect"
+              title={gt`Portal Connect`}
+              icon={<GlobeIcon aria-hidden className="size-4" />}
+            >
+              <CloudLinkRow
+                environmentId={accessEnvironmentId}
+                canReadRelay={canReadRelay}
+                canManageRelay={canManageRelay}
+                connectDeviceApproval={
+                  accessServerConfig?.settings.requireConnectDeviceApproval === undefined
+                    ? null
+                    : {
+                        required: accessServerConfig.settings.requireConnectDeviceApproval,
+                        canManage: canWriteAccess,
+                      }
+                }
+              />
+            </SettingsSection>
           ) : null}
+          {!cloudConfigured ? renderConnectPhoneSection(false) : null}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1406,28 +1435,17 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {canManageLocalBackend && desktopBridge ? (
               <>
-                {renderNetworkAccessRow()}
-                {renderEndpointRows()}
-                {renderTailscaleRow()}
+                {!cloudConfigured ? (
+                  <>
+                    {renderNetworkAccessRow()}
+                    {renderEndpointRows()}
+                    {renderTailscaleRow()}
+                  </>
+                ) : null}
                 {renderWslRow()}
               </>
-            ) : canManageLocalBackend ? (
+            ) : canManageLocalBackend && !cloudConfigured ? (
               renderDisabledNetworkAccessRow()
-            ) : null}
-            {canReadRelay || canManageRelay ? (
-              <CloudLinkRow
-                environmentId={accessEnvironmentId}
-                canReadRelay={canReadRelay}
-                canManageRelay={canManageRelay}
-                connectDeviceApproval={
-                  accessServerConfig?.settings.requireConnectDeviceApproval === undefined
-                    ? null
-                    : {
-                        required: accessServerConfig.settings.requireConnectDeviceApproval,
-                        canManage: canWriteAccess,
-                      }
-                }
-              />
             ) : null}
             {isPrimaryAccess && accessEnvironment ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
@@ -1465,6 +1483,26 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               </details>
             ) : null}
           </SettingsSection>
+
+          {cloudConfigured && canManageLocalBackend ? (
+            <FoldedSettingsSection
+              id="direct-network"
+              matchTargetIds={["network-access", "tailscale-https"]}
+              title={gt`Direct network & Tailscale`}
+              summary={directNetworkSummary}
+            >
+              {desktopBridge ? (
+                <>
+                  {renderNetworkAccessRow()}
+                  {renderEndpointRows()}
+                  {renderTailscaleRow()}
+                  {renderConnectPhoneSection(true)}
+                </>
+              ) : (
+                renderDisabledNetworkAccessRow()
+              )}
+            </FoldedSettingsSection>
+          ) : null}
 
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection

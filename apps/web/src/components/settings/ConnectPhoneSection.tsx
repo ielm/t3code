@@ -40,6 +40,7 @@ import { SettingsSection } from "./settingsLayout";
 
 interface ConnectPhoneSectionProps {
   readonly environmentId: EnvironmentId;
+  readonly embedded?: boolean;
   readonly networkAccessible: boolean;
   readonly isUpdatingNetworkAccess: boolean;
   readonly networkAccessReady: boolean;
@@ -64,6 +65,7 @@ interface ActivePhonePairing {
 
 export function ConnectPhoneSection({
   environmentId,
+  embedded = false,
   networkAccessible,
   isUpdatingNetworkAccess,
   networkAccessReady,
@@ -194,233 +196,233 @@ export function ConnectPhoneSection({
     </Button>
   );
 
+  const body = (
+    <div className="space-y-4 px-3 py-3.5 sm:px-4">
+      {!networkAccessible ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium text-foreground">
+              <T>Pair the Portal mobile app via QR code</T>
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              <T>
+                Turn on remote access first (Portal restarts once), then scan a QR code over
+                Tailscale or home Wi-Fi.
+              </T>
+            </p>
+          </div>
+          <div className="shrink-0">
+            {remoteClientsDenial !== undefined ? (
+              <ManagedControl reason={remoteClientsDenial}>
+                <Button size="sm" disabled>
+                  <T>Turn on remote access</T>
+                </Button>
+              </ManagedControl>
+            ) : (
+              <Button
+                size="sm"
+                disabled={!networkAccessReady || isUpdatingNetworkAccess}
+                onClick={onEnableNetworkAccess}
+              >
+                {isUpdatingNetworkAccess ? gt`Enabling…` : gt`Turn on remote access`}
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2">
+                <ConnectionStatusDot
+                  tooltipText={
+                    hasTailscale
+                      ? gt`Tailscale detected on this computer`
+                      : gt`Local Wi-Fi network detected`
+                  }
+                  dotClassName={hasTailscale ? "bg-success" : "bg-warning"}
+                />
+                <p className="text-sm font-medium text-foreground">
+                  {tailscaleHttpsAvailable
+                    ? gt`Tailscale HTTPS ready`
+                    : tailscaleIpEndpoint !== null
+                      ? gt`Tailscale ready`
+                      : gt`Home Wi-Fi ready`}
+                </p>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {tailscaleHttpsAvailable && tailscaleHttpsEndpoint ? (
+                  <T>
+                    Works at home and away via <Var>{tailscaleHttpsEndpoint.httpBaseUrl}</Var>.
+                  </T>
+                ) : tailscaleIpEndpoint !== null ? (
+                  <T>
+                    Works at home and away in the Portal phone app via{" "}
+                    <Var>{tailscaleIpEndpoint.httpBaseUrl}</Var>.
+                  </T>
+                ) : (
+                  <T>
+                    Works on the same Wi-Fi. Install and turn on Tailscale on this computer and your
+                    phone to connect from anywhere.
+                  </T>
+                )}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {canOfferTailscaleHttpsSetup ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isUpdatingTailscaleServe}
+                  onClick={() => onSetupTailscaleServe(tailscaleHttpsEndpoint)}
+                >
+                  <T>Enable Tailscale HTTPS</T>
+                </Button>
+              ) : null}
+              {remoteClientsDenial !== undefined ? (
+                <ManagedControl reason={remoteClientsDenial}>
+                  <Button size="sm" disabled>
+                    <QrCodeIcon aria-hidden className="size-3.5" />
+                    <T>Show QR code</T>
+                  </Button>
+                </ManagedControl>
+              ) : (
+                showQrButton
+              )}
+            </div>
+          </div>
+
+          {createError ? <p className="text-xs text-destructive">{createError}</p> : null}
+
+          {isRedeemed ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-success/40 bg-success/10 px-3.5 py-2.5">
+              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                <CheckIcon aria-hidden className="size-4 text-success" />
+                <T>Phone paired and connected.</T>
+              </div>
+              <Button size="xs" variant="ghost" onClick={() => setActivePairing(null)}>
+                <T>Done</T>
+              </Button>
+            </div>
+          ) : null}
+
+          {isExpired ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/25 px-3.5 py-2.5">
+              <p className="text-xs text-muted-foreground">
+                <T>That QR code expired. Generate a fresh one to pair your phone.</T>
+              </p>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={isCreating}
+                onClick={() => void handleGenerateQr()}
+              >
+                <RefreshCwIcon aria-hidden className="size-3" />
+                <T>New QR code</T>
+              </Button>
+            </div>
+          ) : null}
+
+          {pairingUrl !== null && activePairing !== null && selectedEndpoint !== null ? (
+            <div className="flex flex-col gap-4 rounded-xl border border-border/60 bg-muted/20 p-3.5 sm:flex-row sm:items-start">
+              <div className="w-fit shrink-0 self-center rounded-xl bg-white p-3 shadow-xs sm:self-start">
+                <QRCodeSvg
+                  value={pairingUrl}
+                  size={168}
+                  level="M"
+                  marginSize={1}
+                  title={gt`Phone pairing QR code`}
+                />
+              </div>
+              <div className="min-w-0 flex-1 space-y-3">
+                <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-foreground">
+                  <li>
+                    <T>
+                      Open the <strong>Portal</strong> app on your phone (make sure{" "}
+                      <strong>Tailscale</strong> is on if using Tailscale).
+                    </T>
+                  </li>
+                  <li>
+                    <T>
+                      Tap <strong>Add environment</strong> → <strong>Direct pairing</strong>, then{" "}
+                      <strong>Scan QR code</strong>.
+                    </T>
+                  </li>
+                </ol>
+
+                {shareableEndpoints.length > 1 ? (
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    role="radiogroup"
+                    aria-label={gt`Connection route for phone QR code`}
+                  >
+                    {shareableEndpoints.map((endpoint) => {
+                      const isSelected = endpoint.id === selectedEndpoint.id;
+                      return (
+                        <button
+                          key={endpoint.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          className={cn(
+                            "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            isSelected
+                              ? "border-foreground/60 bg-background text-foreground font-medium"
+                              : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40",
+                          )}
+                          onClick={() => setSelectedEndpointId(endpoint.id)}
+                        >
+                          <span>{endpoint.label}</span>
+                          <span className="text-2xs text-muted-foreground/80">
+                            {describeEndpointReach(endpoint)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => copyToClipboard(pairingUrl, pairingUrl)}
+                  >
+                    {isCopied ? (
+                      <CheckIcon aria-hidden className="size-3" />
+                    ) : (
+                      <CopyIcon aria-hidden className="size-3" />
+                    )}
+                    {isCopied ? gt`Copied` : gt`Copy link`}
+                  </Button>
+                  <Button size="xs" variant="ghost" onClick={() => setActivePairing(null)}>
+                    <T>Hide</T>
+                  </Button>
+                  <SharedTooltipTrigger
+                    render={
+                      <span className="text-2xs text-muted-foreground">
+                        {formatExpiresInLabel(activePairing.expiresAt, nowMs, m)}
+                      </span>
+                    }
+                    label={selectedEndpoint.httpBaseUrl}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+
+  if (embedded) return body;
+
   return (
     <SettingsSection
       title={gt`Connect a phone`}
       icon={<SmartphoneIcon aria-hidden className="size-4" />}
     >
-      <div className="space-y-4 px-3 py-3.5 sm:px-4">
-        {!networkAccessible ? (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium text-foreground">
-                <T>Pair the T3 Code mobile app in one scan</T>
-              </p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                <T>
-                  Turn on remote access first (Portal restarts once), then scan a QR code over
-                  Tailscale or home Wi-Fi.
-                </T>
-              </p>
-            </div>
-            <div className="shrink-0">
-              {remoteClientsDenial !== undefined ? (
-                <ManagedControl reason={remoteClientsDenial}>
-                  <Button size="sm" disabled>
-                    <T>Turn on remote access</T>
-                  </Button>
-                </ManagedControl>
-              ) : (
-                <Button
-                  size="sm"
-                  disabled={!networkAccessReady || isUpdatingNetworkAccess}
-                  onClick={onEnableNetworkAccess}
-                >
-                  {isUpdatingNetworkAccess ? gt`Enabling…` : gt`Turn on remote access`}
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <ConnectionStatusDot
-                    tooltipText={
-                      hasTailscale
-                        ? gt`Tailscale detected on this computer`
-                        : gt`Local Wi-Fi network detected`
-                    }
-                    dotClassName={hasTailscale ? "bg-success" : "bg-warning"}
-                  />
-                  <p className="text-sm font-medium text-foreground">
-                    {tailscaleHttpsAvailable
-                      ? gt`Tailscale HTTPS ready`
-                      : tailscaleIpEndpoint !== null
-                        ? gt`Tailscale ready`
-                        : gt`Home Wi-Fi ready`}
-                  </p>
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {tailscaleHttpsAvailable && tailscaleHttpsEndpoint ? (
-                    <T>
-                      Works at home and away via <Var>{tailscaleHttpsEndpoint.httpBaseUrl}</Var>.
-                    </T>
-                  ) : tailscaleIpEndpoint !== null ? (
-                    <T>
-                      Works at home and away in the T3 Code phone app via{" "}
-                      <Var>{tailscaleIpEndpoint.httpBaseUrl}</Var>.
-                    </T>
-                  ) : (
-                    <T>
-                      Works on the same Wi-Fi. Install and turn on Tailscale on this computer and
-                      your phone to connect from anywhere.
-                    </T>
-                  )}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {canOfferTailscaleHttpsSetup ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={isUpdatingTailscaleServe}
-                    onClick={() => onSetupTailscaleServe(tailscaleHttpsEndpoint)}
-                  >
-                    <T>Enable Tailscale HTTPS</T>
-                  </Button>
-                ) : null}
-                {remoteClientsDenial !== undefined ? (
-                  <ManagedControl reason={remoteClientsDenial}>
-                    <Button size="sm" disabled>
-                      <QrCodeIcon aria-hidden className="size-3.5" />
-                      <T>Show QR code</T>
-                    </Button>
-                  </ManagedControl>
-                ) : (
-                  showQrButton
-                )}
-              </div>
-            </div>
-
-            {createError ? <p className="text-xs text-destructive">{createError}</p> : null}
-
-            {isRedeemed ? (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-success/40 bg-success/10 px-3.5 py-2.5">
-                <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                  <CheckIcon aria-hidden className="size-4 text-success" />
-                  <T>Phone paired and connected.</T>
-                </div>
-                <Button size="xs" variant="ghost" onClick={() => setActivePairing(null)}>
-                  <T>Done</T>
-                </Button>
-              </div>
-            ) : null}
-
-            {isExpired ? (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/25 px-3.5 py-2.5">
-                <p className="text-xs text-muted-foreground">
-                  <T>That QR code expired. Generate a fresh one to pair your phone.</T>
-                </p>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={isCreating}
-                  onClick={() => void handleGenerateQr()}
-                >
-                  <RefreshCwIcon aria-hidden className="size-3" />
-                  <T>New QR code</T>
-                </Button>
-              </div>
-            ) : null}
-
-            {pairingUrl !== null && activePairing !== null && selectedEndpoint !== null ? (
-              <div className="flex flex-col gap-4 rounded-xl border border-border/60 bg-muted/20 p-3.5 sm:flex-row sm:items-start">
-                <div className="w-fit shrink-0 self-center rounded-xl bg-white p-3 shadow-xs sm:self-start">
-                  <QRCodeSvg
-                    value={pairingUrl}
-                    size={168}
-                    level="M"
-                    marginSize={1}
-                    title={gt`Phone pairing QR code`}
-                  />
-                </div>
-                <div className="min-w-0 flex-1 space-y-3">
-                  <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-foreground">
-                    <li>
-                      <T>
-                        Open the <strong>T3 Code</strong> app on your phone (make sure{" "}
-                        <strong>Tailscale</strong> is on if using Tailscale).
-                      </T>
-                    </li>
-                    <li>
-                      <T>
-                        Tap <strong>Add environment</strong> (or{" "}
-                        <strong>Settings → Environments → +</strong>), then{" "}
-                        <strong>Scan QR code</strong>.
-                      </T>
-                    </li>
-                    <li>
-                      <T>
-                        Tap the <strong>checkmark (✓)</strong> in the top-right corner to finish.
-                      </T>
-                    </li>
-                  </ol>
-
-                  {shareableEndpoints.length > 1 ? (
-                    <div
-                      className="flex flex-wrap gap-1.5"
-                      role="radiogroup"
-                      aria-label={gt`Connection route for phone QR code`}
-                    >
-                      {shareableEndpoints.map((endpoint) => {
-                        const isSelected = endpoint.id === selectedEndpoint.id;
-                        return (
-                          <button
-                            key={endpoint.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected}
-                            className={cn(
-                              "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                              isSelected
-                                ? "border-foreground/60 bg-background text-foreground font-medium"
-                                : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40",
-                            )}
-                            onClick={() => setSelectedEndpointId(endpoint.id)}
-                          >
-                            <span>{endpoint.label}</span>
-                            <span className="text-2xs text-muted-foreground/80">
-                              {describeEndpointReach(endpoint)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() => copyToClipboard(pairingUrl, pairingUrl)}
-                    >
-                      {isCopied ? (
-                        <CheckIcon aria-hidden className="size-3" />
-                      ) : (
-                        <CopyIcon aria-hidden className="size-3" />
-                      )}
-                      {isCopied ? gt`Copied` : gt`Copy link`}
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => setActivePairing(null)}>
-                      <T>Hide</T>
-                    </Button>
-                    <SharedTooltipTrigger
-                      render={
-                        <span className="text-2xs text-muted-foreground">
-                          {formatExpiresInLabel(activePairing.expiresAt, nowMs, m)}
-                        </span>
-                      }
-                      label={selectedEndpoint.httpBaseUrl}
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : null}
-          </>
-        )}
-      </div>
+      {body}
     </SettingsSection>
   );
 }

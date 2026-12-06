@@ -390,9 +390,23 @@ function bootstrapTitlePlugin(): Plugin {
 const PORTAL_EN_CATALOG_VIRTUAL_ID = "virtual:portal-en-catalog";
 const PORTAL_EN_CATALOG_RESOLVED_ID = `\0${PORTAL_EN_CATALOG_VIRTUAL_ID}`;
 const PORTAL_BRAND_PATTERN = /\bT3[ -]Code\b(?! for GitHub)/g;
+const PORTAL_CONNECT_PATTERN = /\bT3[ -]Connect\b/g;
+const PORTAL_ACCOUNT_PATTERN = /\bT3[ -]Account\b/g;
+const PORTAL_ACCOUNT_LOWER_PATTERN = /\bT3 account\b/g;
+const PORTAL_SERVER_PATTERN = /\bT3 server\b/g;
+
+function rebrandVirtualText(text: string): string {
+  if (!text.includes("T3 ") && !text.includes("T3-")) return text;
+  return text
+    .replace(PORTAL_BRAND_PATTERN, "Portal")
+    .replace(PORTAL_CONNECT_PATTERN, "Portal Connect")
+    .replace(PORTAL_ACCOUNT_PATTERN, "Portal Account")
+    .replace(PORTAL_ACCOUNT_LOWER_PATTERN, "Portal account")
+    .replace(PORTAL_SERVER_PATTERN, "Portal server");
+}
 
 function containsT3CodeBrand(value: unknown): boolean {
-  if (typeof value === "string") return value.includes("T3 Code") || value.includes("T3-Code");
+  if (typeof value === "string") return rebrandVirtualText(value) !== value;
   if (Array.isArray(value)) return value.some(containsT3CodeBrand);
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
@@ -404,7 +418,7 @@ function containsT3CodeBrand(value: unknown): boolean {
 }
 
 function rebrandVirtualValue(value: unknown): unknown {
-  if (typeof value === "string") return value.replace(PORTAL_BRAND_PATTERN, "Portal");
+  if (typeof value === "string") return rebrandVirtualText(value);
   if (Array.isArray(value)) return value.map(rebrandVirtualValue);
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;

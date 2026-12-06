@@ -17588,7 +17588,6 @@
   "bb11840a68f20bcf": "Creating QR…",
   "bdee1b5b05eca021": "New QR code",
   "38b5835798543fb5": "Show QR code",
-  "65fd5ba6f3e8d643": "Connect a phone",
   "88e96d85c7db72ee": "Turn on remote access",
   "e701289c304da8d5": "Tailscale detected on this computer",
   "d07afe2fe1ed3d0c": "Local Wi-Fi network detected",
@@ -17597,7 +17596,8 @@
   "ac7ab2a70997545e": "Home Wi-Fi ready",
   "cad588068041a7cd": "Phone pairing QR code",
   "85789feac74e4b57": "Connection route for phone QR code",
-  "aa1b7206bd96c99c": "Pair the T3 Code mobile app in one scan",
+  "65fd5ba6f3e8d643": "Connect a phone",
+  "15797b14cc628b5e": "Pair the Portal mobile app via QR code",
   "f15f92e4258b1e77": "Turn on remote access first (Portal restarts once), then scan a QR code over Tailscale or home Wi-Fi.",
   "282567ad6d3ca736": "Turn on remote access",
   "dd73a4bc5b6ae75f": [
@@ -17608,8 +17608,8 @@
     },
     "."
   ],
-  "725ff79d2a74c4e7": [
-    "Works at home and away in the T3 Code phone app via",
+  "9e34a11420550bb8": [
+    "Works at home and away in the Portal phone app via",
     " ",
     {
       "i": 1,
@@ -17623,12 +17623,12 @@
   "e3de511ca338d9e8": "Phone paired and connected.",
   "0c8848d5fe4647cc": "That QR code expired. Generate a fresh one to pair your phone.",
   "a1e9de01a74f2cb4": "New QR code",
-  "3942872991730d0e": [
+  "6aa5cc7a3cc7a9a6": [
     "Open the ",
     {
       "t": "strong",
       "i": 1,
-      "c": "T3 Code"
+      "c": "Portal"
     },
     " app on your phone (make sure",
     " ",
@@ -17639,21 +17639,20 @@
     },
     " is on if using Tailscale)."
   ],
-  "a1fefe9216383079": [
+  "a8f45763aedd5300": [
     "Tap ",
     {
       "t": "strong",
       "i": 1,
       "c": "Add environment"
     },
-    " (or",
-    " ",
+    " → ",
     {
       "t": "strong",
       "i": 2,
-      "c": "Settings → Environments → +"
+      "c": "Direct pairing"
     },
-    "), then",
+    ", then",
     " ",
     {
       "t": "strong",
@@ -17661,15 +17660,6 @@
       "c": "Scan QR code"
     },
     "."
-  ],
-  "c89afd0a9605fc7b": [
-    "Tap the ",
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "checkmark (✓)"
-    },
-    " in the top-right corner to finish."
   ],
   "d95c0ec500affcbd": "Hide",
   "4de11659532e840c": "Ошибка",
@@ -17798,6 +17788,10 @@
   "95fdc73f6ac30759": "Удалённый доступ уже настроен. Меняйте сетевую доступность там, где запускается сервер.",
   "a85d67300d52c648": "Подключиться может только эта машина. Перезапустите с не-loopback хостом для удалённого сопряжения.",
   "4014c9f0505a6337": "Сведения о сетевой доступности недоступны.",
+  "c4b6075aa0b37862": "Tailscale HTTPS active",
+  "244f78bbca592b06": "Local network active",
+  "8912b29496019748": "Off · Optional when using Portal Connect",
+  "6c5a37a2f53b9c67": "Portal Connect",
   "49811d498a77ce28": "Основное окружение",
   "7174ec78d27b54d4": "Другие действия с этой машиной",
   "32f50e2de26da758": "Версия",
@@ -17806,6 +17800,7 @@
   "72dea87608e4858d": ["Обновить до ", ["version"]],
   "8989a7161d9ee018": "Позволяет другим устройствам открывать локальные серверы этого компьютера: вкладки браузера, загружаемые на устройстве, «Открыть на этом устройстве» и перенаправление портов. Выключено: вкладки браузера транслируются с этого компьютера.",
   "5eb790ca0f90e09a": "Разрешить туннель предпросмотра",
+  "e8fe3702476531a6": "Direct network & Tailscale",
   "a353886ba6693ab7": "Авторизованные клиенты",
   "320abbac2c297ca3": "Включить сетевой доступ?",
   "e3f8e8aa11137a18": "Отключить сетевой доступ?",

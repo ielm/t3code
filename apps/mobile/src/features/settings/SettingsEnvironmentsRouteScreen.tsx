@@ -130,21 +130,7 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
-        {/* Its empty state would claim nothing is connected while saved T3 Connect rows are listed below. */}
-        {localEnvironments.length > 0 || connectedCloudEnvironments.length === 0 ? (
-          <LocalEnvironmentList
-            environments={localEnvironments}
-            expandedId={null}
-            onToggle={openEnvironment}
-            opensDetails
-            onReconnect={onReconnectEnvironment}
-            onRemove={onRemoveEnvironmentPress}
-            onSetEnabled={onSetEnvironmentEnabled}
-            onUpdate={handleUpdateEnvironment}
-          />
-        ) : null}
-
-        {/* Keep connected relays visible and removable without cloud config or sign-in; this component gates discovery. */}
+        {/* Put Portal Connect first so cloud machines are front-and-center; keep local/direct below. */}
         <CloudEnvironmentRows
           connectedCloudEnvironments={connectedCloudEnvironments}
           onOpenEnvironment={openEnvironment}
@@ -157,6 +143,20 @@ export function SettingsEnvironmentsRouteScreen() {
               }
             : {})}
         />
+
+        {localEnvironments.length > 0 ||
+        (!relaySession && connectedCloudEnvironments.length === 0) ? (
+          <LocalEnvironmentList
+            environments={localEnvironments}
+            expandedId={null}
+            onToggle={openEnvironment}
+            opensDetails
+            onReconnect={onReconnectEnvironment}
+            onRemove={onRemoveEnvironmentPress}
+            onSetEnabled={onSetEnvironmentEnabled}
+            onUpdate={handleUpdateEnvironment}
+          />
+        ) : null}
         <PullRequestRoutingSettings />
       </ScrollView>
     </SettingsScreen>
