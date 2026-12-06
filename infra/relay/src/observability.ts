@@ -6,6 +6,7 @@ import * as Axiom from "@alchemy.run/axiom";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Output from "alchemy/Output";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -16,6 +17,20 @@ import * as Tracer from "effect/Tracer";
 import { relayResourceNameForStage } from "./deploymentConfig.ts";
 import { MobileMonitoring } from "./mobileTelemetry/monitoring.ts";
 import { RelayMonitoring } from "./monitoring.ts";
+
+/**
+ * Enables Axiom datasets, OTLP ingest tokens, monitors, and R2 source maps only when explicitly
+ * opted in (`AXIOM_ENABLED=true`) or when `AXIOM_TOKEN` is configured. Unset `AXIOM_TOKEN` (or
+ * `AXIOM_ENABLED=false`) deploys with zero Axiom or R2 resources.
+ */
+const isAxiomObservabilityEnabled = Effect.gen(function* () {
+  const explicit = yield* Config.option(Config.Boolean("AXIOM_ENABLED"));
+  if (Option.isSome(explicit)) {
+    return explicit.value;
+  }
+  const token = yield* Config.option(Config.String("AXIOM_TOKEN"));
+  return Option.isSome(token) && token.value.trim().length > 0;
+}).pipe(Effect.orDie);
 
 const relayRecentSpansQuery = (dataset: string) =>
   [
@@ -29,6 +44,9 @@ const relayRecentSpansQuery = (dataset: string) =>
   ].join("\n");
 
 export const RelayObservability = Effect.gen(function* () {
+  if (!(yield* isAxiomObservabilityEnabled)) {
+    return null;
+  }
   const { stage } = yield* Alchemy.Stack;
   const traces = yield* Axiom.Dataset("RelayTracesDataset", {
     name: relayResourceNameForStage("t3-code-relay-traces", stage),
@@ -124,6 +142,9 @@ const mobileSourceMapsBucketName = (stage: string) =>
  * R2's S3 access key id is the API token's id and the secret the SHA-256 of its value.
  */
 export const MobileSourceMapsUploadCredentials = Effect.gen(function* () {
+  if (!(yield* isAxiomObservabilityEnabled)) {
+    return null;
+  }
   const { stage } = yield* Alchemy.Stack;
   const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
   const bucketName = mobileSourceMapsBucketName(stage);

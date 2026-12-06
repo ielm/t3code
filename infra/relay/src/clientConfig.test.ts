@@ -118,3 +118,29 @@ describe("PublishClientConfig", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
+
+describe("PublishClientConfig (no Axiom tracing)", () => {
+  const isolated = Test.make({
+    providers: Layer.empty,
+    state: inMemoryState(),
+  });
+
+  isolated.test.provider("writes only T3CODE_RELAY_URL when Axiom tracing is disabled", (stack) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-relay-client-config-" });
+      const target = path.join(dir, "client.env");
+      yield* fs.writeFileString(target, "KEEP=yes\n");
+      const configured = Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ T3CODE_RELAY_CLIENT_CONFIG_ENV: target }),
+        ),
+      );
+
+      yield* stack.deploy(PublishClientConfig({ url: "https://relay.ielm.io" })).pipe(configured);
+      const written = yield* fs.readFileString(target);
+      expect(written).toBe("KEEP=yes\nT3CODE_RELAY_URL=https://relay.ielm.io\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
