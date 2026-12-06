@@ -445,6 +445,13 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      actions.push({
+        key: "openCanvas",
+        kind: "action" as const,
+        title: gt`Open canvas`,
+        searchTerms: ["canvas", "canvases", "board", "gantt", "panel"],
+        run: () => navigation.navigate("ThreadCanvas", activeThreadRef),
+      });
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",

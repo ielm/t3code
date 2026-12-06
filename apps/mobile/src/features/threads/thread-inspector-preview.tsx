@@ -4,6 +4,7 @@ import { type ReactNode } from "react";
 import { View } from "react-native";
 
 import { LocalPreviewScreen } from "../browser/LocalPreviewRouteScreen";
+import { CanvasScreen } from "../canvas/CanvasRouteScreen";
 import { DevicePreviewScreen } from "../devices/DevicePreviewRouteScreen";
 import {
   WorkspaceContentWidthContext,
@@ -73,6 +74,22 @@ export function ThreadInspectorPreview(props: {
             key={`${target.linked.viaEnvironmentId}:${target.environmentId}:${target.threadId}`}
             thread={target}
             linked={target.linked}
+          />
+        ) : target.type === "canvas" ? (
+          <CanvasScreen
+            key={`${target.environmentId}:${target.threadId}:${target.canvasName ?? ""}`}
+            environmentId={EnvironmentId.make(target.environmentId)}
+            threadId={ThreadId.make(target.threadId)}
+            initialCanvasName={target.canvasName}
+            onClose={props.onClose}
+            onMaximize={(canvasName) => {
+              props.onOpen({ ...target, canvasName });
+              navigation.navigate("ThreadCanvas", {
+                environmentId: target.environmentId,
+                threadId: target.threadId,
+                ...(canvasName === undefined ? {} : { canvasName }),
+              });
+            }}
           />
         ) : target.type === "device" ? (
           <DevicePreviewScreen

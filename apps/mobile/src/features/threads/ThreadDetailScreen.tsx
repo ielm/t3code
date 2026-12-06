@@ -158,6 +158,7 @@ import {
 } from "../../lib/layout";
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
+import { useThreadCanvasCount } from "../../state/canvas";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
@@ -497,6 +498,31 @@ function ThreadDetailBody(
       environmentId: props.environmentId,
       threadId: props.selectedThread.id,
       ...(tabId === undefined ? {} : { tabId }),
+    });
+  };
+  const canvasCount = useThreadCanvasCount(
+    props.environmentId,
+    props.selectedThread.id,
+    !props.draftMode,
+  );
+  const openCanvasPreview = (canvasName?: string) => {
+    Keyboard.dismiss();
+    if (
+      openInspector(
+        { environmentId: props.environmentId, threadId: props.selectedThread.id },
+        {
+          type: "canvas",
+          environmentId: props.environmentId,
+          threadId: props.selectedThread.id,
+          ...(canvasName === undefined ? {} : { canvasName }),
+        },
+      )
+    )
+      return;
+    navigation.navigate("ThreadCanvas", {
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+      ...(canvasName === undefined ? {} : { canvasName }),
     });
   };
   const isKeyboardVisible = useKeyboardState((state) => state.isVisible);
@@ -962,7 +988,8 @@ function ThreadDetailBody(
     queuedCount > 0 ||
     agentsSegment !== null ||
     devicePreviewCount > 0 ||
-    browserTabCount > 0;
+    browserTabCount > 0 ||
+    canvasCount > 0;
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1747,6 +1774,11 @@ function ThreadDetailBody(
                     browserPreview={
                       browserTabCount > 0
                         ? { count: browserTabCount, onPress: () => openBrowserPreview() }
+                        : null
+                    }
+                    canvasPreview={
+                      canvasCount > 0
+                        ? { count: canvasCount, onPress: () => openCanvasPreview() }
                         : null
                     }
                     showScrollToEnd={showScrollToEndButton}

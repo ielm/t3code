@@ -10977,6 +10977,60 @@
       "t": "s"
     }
   },
+  "76cd90d3da00dc74": "The environment returned an unusable canvas address.",
+  "83767b4cb07d924e": "Could not open canvas",
+  "d573c9ea31c6102f": "Canvas saved",
+  "a9a5304a3de856a9": "Saved to this project's library.",
+  "ab4dde7c1a68708f": "Saved to your library.",
+  "57d80d4fc9836918": "Could not save canvas",
+  "cbf5e68b7a8b0614": "Project library",
+  "a88a5f313dac798f": "Saved",
+  "0dd5ea96a23420db": "Save to my library",
+  "09504bbd348eb023": "Save to project library",
+  "3d06c5c1fd078848": "Canvases",
+  "bad706cb42c1a0c5": "Close canvas",
+  "2c9c78ff43263910": "Switch canvas",
+  "83e11ba8bfa4cb34": "Open or save canvas",
+  "232a89eed29951c4": "Maximize canvas",
+  "ecf569141c1551f4": "Saved library",
+  "7b0f71ef8c88d3af": "No canvases yet",
+  "11f294916da49baa": "Ask the agent to open a canvas, or save one to your library on desktop.",
+  "34de70ccfeec00c3": "Canvas action not sent",
+  "37c0bc095d7745e6": "Canvas functions not enabled",
+  "48618bd174daa1e1": "Open a canvas",
+  "087be4f220cd9c0d": "Enabling…",
+  "4a28b56ab348075e": "Enable",
+  "94c4f3009c5576bc": "read",
+  "edcd2172c0976417": "change",
+  "fd3f18b1c0760708": "This canvas's functions are off",
+  "0f39f88799234a3f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Open canvas",
+        "other": ["Open ", ["count"], " canvases"]
+      }
+    ]
+  ],
+  "3ca11df518f899db": "View and operate interactive canvases in this thread",
+  "dbfe42827251a8a0": {
+    "t": "Select",
+    "i": 1,
+    "d": {
+      "b": {
+        "singular": "One canvas",
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " canvases"
+        ]
+      },
+      "t": "s"
+    }
+  },
   "bb42e5259b4a0da4": "Ajuda a equipe do T3 Code a corrigir problemas de conexão. Os traces incluem tempos, tipos de erro, um ID desta sessão do app e a versão do app, nunca suas conversas, prompts ou código. Você pode mudar isso em Configurações > Sobre o T3 Code > Diagnóstico.",
   "303f9e0e53a6ce33": ["Ações de ", ["environment"]],
   "380ac33a4ff9f22e": "Carregando ambientes",
@@ -11329,6 +11383,7 @@
   "916ef61df1b2381a": "Tentar carregar mais issues novamente",
   "ceb3277ddbff1866": "Carregar mais issues",
   "c0a2d58ea50122a3": "O rastreador recusou.",
+  "da2c47db1e4dca11": "Open canvas",
   "f101ed3586e8039c": "Fechar paleta de comandos",
   "fc080539514cc277": "Pesquisar comandos, projetos e threads",
   "dbc0288da29ce1d4": "Pesquisando mensagens…",
@@ -12722,13 +12777,67 @@
   "7635dd64bbbe10ec": "Abrir automação",
   "36e611becc48c0fc": "Nenhum script do projeto",
   "e4cc0c9d2dab4b7a": "Este projeto ainda não tem scripts salvos",
+  "ff8162706cbcd744": "Stop all guest sharing?",
+  "89f49357fdab9eee": "All guests lose access and every link stops working.",
+  "90a9287acbfc9f3c": "Stop all",
+  "cefb0cc84a29729c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guests active"]
+      }
+    ]
+  ],
+  "d1bf58e8bbb9e326": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guest links active"]
+      }
+    ]
+  ],
+  "86a99c2fdac34df7": "Manage",
   "ff14af278ec777a8": ["Dispensar a mensagem de ", ["guestName"]],
   "8f08cbfce09b2162": ["Enviar a mensagem de ", ["guestName"]],
+  "8c9ee3c3ce41ce2d": "Could not update sharing",
   "fc276e57fc0e5c99": "Não foi possível compartilhar o link",
   "3e1fb0fa426dd629": "Copie o link em vez disso.",
+  "5c75f611e829b63f": "Create another link",
+  "05aa590a90e198d9": "Checking active links…",
+  "e5e13b96bd3ed1bd": "Add guest link",
+  "7b26b159d0160d74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Active link (", ["count"], ")"],
+        "other": ["Active links (", ["count"], ")"]
+      }
+    ]
+  ],
+  "d01ea0d7c232e91c": "Reusable link",
+  "dda8345fc9abc81c": "Single-use link",
+  "08575e4ec85c7a4a": "Waiting for guest to join",
+  "806ecb4ce37bc55f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " guest joined"],
+        "other": [["count"], " guests joined"]
+      }
+    ]
+  ],
+  "c3634a39f8c033a6": "Revoke",
+  "d4adb9175c806f33": "Anyone with this link can join with their own name. Expires in 24 hours.",
   "c0a91279ab9b7a3e": "Envie para uma pessoa. O link só pode ser usado uma vez e expira em 24 horas.",
-  "356ec2ce33231586": "O convidado vê a thread como você, incluindo a saída dos comandos e o raciocínio do agente. Cada mensagem enviada por ele aguarda sua ação.",
-  "11bb30071c8d00e4": "O link só pode ser usado uma vez e expira em 24 horas.",
+  "d79fdaa159ff8256": "Guests see the full thread, subagents, and canvases in read-only mode. Each message they send waits for your approval.",
+  "c8c74b35b3a5a70f": "Single-use",
+  "7fab6207eb034826": "Reusable",
+  "89309799df54acec": "Multiple people can join from the same link. Expires in 24 hours.",
+  "bd3e8ee785b40836": "Works once for one person and expires in 24 hours.",
   "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
   "a87c05459518cd4a": "Ainda há uma mensagem aguardando envio neste dispositivo. Envie ou descarte-a primeiro.",
   "7fa8a4d836b4d075": "Esta máquina não tem máquinas vinculadas. Vincule uma em Configurações no desktop ou na web.",

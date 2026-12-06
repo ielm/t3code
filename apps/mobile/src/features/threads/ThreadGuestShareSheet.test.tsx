@@ -16,6 +16,9 @@ const { Slot, sharing, created } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  Pressable: ({ children, onPress }: { children?: ReactNode; onPress?: () => void }) => (
+    <div onClick={onPress}>{children}</div>
+  ),
   ScrollView: Slot,
   View: Slot,
   Share: {},
@@ -43,17 +46,14 @@ vi.mock("../../state/threads", () => ({
     statusAtom: () => ({ value: "ready" }),
     errorAtom: () => ({ value: null }),
   },
+  threadEnvironment: {
+    closeGuestShare: {},
+  },
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => created.command }));
 vi.mock("./ThreadGuestShareBar", () => ({
-  useThreadGuestShare: () =>
-    created.share !== undefined
-      ? created.share
-      : {
-          guestName: null,
-          expiresAt: "1970-01-01T00:00:01.000Z",
-          messages: sharing.messages,
-        },
+  useThreadGuestShares: () =>
+    created.share !== undefined ? (created.share === null ? [] : [created.share]) : [],
 }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: Slot }));
 vi.mock("../../components/ui/Button", () => ({

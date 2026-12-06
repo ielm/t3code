@@ -1365,6 +1365,12 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
+              onOpenCanvases={() => {
+                navigation.navigate("ThreadCanvas", {
+                  environmentId: String(selectedThread.environmentId),
+                  threadId: String(selectedThread.id),
+                });
+              }}
               onReturnToThread={props.onReturnToThread}
             />
           )

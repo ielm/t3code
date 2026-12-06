@@ -10329,6 +10329,60 @@
       "t": "s"
     }
   },
+  "76cd90d3da00dc74": "The environment returned an unusable canvas address.",
+  "83767b4cb07d924e": "Could not open canvas",
+  "d573c9ea31c6102f": "Canvas saved",
+  "a9a5304a3de856a9": "Saved to this project's library.",
+  "ab4dde7c1a68708f": "Saved to your library.",
+  "57d80d4fc9836918": "Could not save canvas",
+  "cbf5e68b7a8b0614": "Project library",
+  "a88a5f313dac798f": "Saved",
+  "0dd5ea96a23420db": "Save to my library",
+  "09504bbd348eb023": "Save to project library",
+  "3d06c5c1fd078848": "Canvases",
+  "bad706cb42c1a0c5": "Close canvas",
+  "2c9c78ff43263910": "Switch canvas",
+  "83e11ba8bfa4cb34": "Open or save canvas",
+  "232a89eed29951c4": "Maximize canvas",
+  "ecf569141c1551f4": "Saved library",
+  "7b0f71ef8c88d3af": "No canvases yet",
+  "11f294916da49baa": "Ask the agent to open a canvas, or save one to your library on desktop.",
+  "34de70ccfeec00c3": "Canvas action not sent",
+  "37c0bc095d7745e6": "Canvas functions not enabled",
+  "48618bd174daa1e1": "Open a canvas",
+  "087be4f220cd9c0d": "Enabling…",
+  "4a28b56ab348075e": "Enable",
+  "94c4f3009c5576bc": "read",
+  "edcd2172c0976417": "change",
+  "fd3f18b1c0760708": "This canvas's functions are off",
+  "0f39f88799234a3f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Open canvas",
+        "other": ["Open ", ["count"], " canvases"]
+      }
+    ]
+  ],
+  "3ca11df518f899db": "View and operate interactive canvases in this thread",
+  "dbfe42827251a8a0": {
+    "t": "Select",
+    "i": 1,
+    "d": {
+      "b": {
+        "singular": "One canvas",
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " canvases"
+        ]
+      },
+      "t": "s"
+    }
+  },
   "bb42e5259b4a0da4": "T3 Code 팀이 연결 문제를 해결하는 데 도움이 됩니다. 트레이스에는 소요 시간, 오류 유형, 이 앱 세션의 ID, 앱 버전이 포함되며 스레드, 프롬프트, 코드는 포함되지 않습니다. 설정 > T3 Code 정보 > 진단에서 변경할 수 있습니다.",
   "303f9e0e53a6ce33": [["environment"], " 작업"],
   "380ac33a4ff9f22e": "환경 불러오는 중",
@@ -10669,6 +10723,7 @@
   "916ef61df1b2381a": "이슈 더 불러오기 재시도",
   "ceb3277ddbff1866": "이슈 더 불러오기",
   "c0a2d58ea50122a3": "트래커가 거부했습니다.",
+  "da2c47db1e4dca11": "Open canvas",
   "f101ed3586e8039c": "명령 팔레트 닫기",
   "fc080539514cc277": "명령, 프로젝트, 스레드 검색",
   "dbc0288da29ce1d4": "메시지를 검색하는 중…",
@@ -11970,13 +12025,67 @@
   "7635dd64bbbe10ec": "자동화 열기",
   "36e611becc48c0fc": "프로젝트 스크립트 없음",
   "e4cc0c9d2dab4b7a": "이 프로젝트에는 아직 저장된 스크립트가 없습니다",
+  "ff8162706cbcd744": "Stop all guest sharing?",
+  "89f49357fdab9eee": "All guests lose access and every link stops working.",
+  "90a9287acbfc9f3c": "Stop all",
+  "cefb0cc84a29729c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guests active"]
+      }
+    ]
+  ],
+  "d1bf58e8bbb9e326": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guest links active"]
+      }
+    ]
+  ],
+  "86a99c2fdac34df7": "Manage",
   "ff14af278ec777a8": [["guestName"], "님의 메시지 닫기"],
   "8f08cbfce09b2162": [["guestName"], "님의 메시지 보내기"],
+  "8c9ee3c3ce41ce2d": "Could not update sharing",
   "fc276e57fc0e5c99": "링크를 공유할 수 없습니다",
   "3e1fb0fa426dd629": "대신 복사하세요.",
+  "5c75f611e829b63f": "Create another link",
+  "05aa590a90e198d9": "Checking active links…",
+  "e5e13b96bd3ed1bd": "Add guest link",
+  "7b26b159d0160d74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Active link (", ["count"], ")"],
+        "other": ["Active links (", ["count"], ")"]
+      }
+    ]
+  ],
+  "d01ea0d7c232e91c": "Reusable link",
+  "dda8345fc9abc81c": "Single-use link",
+  "08575e4ec85c7a4a": "Waiting for guest to join",
+  "806ecb4ce37bc55f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " guest joined"],
+        "other": [["count"], " guests joined"]
+      }
+    ]
+  ],
+  "c3634a39f8c033a6": "Revoke",
+  "d4adb9175c806f33": "Anyone with this link can join with their own name. Expires in 24 hours.",
   "c0a91279ab9b7a3e": "한 사람에게 보내세요. 링크는 한 번만 사용할 수 있으며 24시간 후 만료됩니다.",
-  "356ec2ce33231586": "게스트는 명령 출력과 에이전트의 추론을 포함하여 나와 동일한 스레드를 볼 수 있습니다. 게스트가 보내는 각 메시지는 내가 처리할 때까지 대기합니다.",
-  "11bb30071c8d00e4": "링크는 한 번만 사용할 수 있으며 24시간 후 만료됩니다.",
+  "d79fdaa159ff8256": "Guests see the full thread, subagents, and canvases in read-only mode. Each message they send waits for your approval.",
+  "c8c74b35b3a5a70f": "Single-use",
+  "7fab6207eb034826": "Reusable",
+  "89309799df54acec": "Multiple people can join from the same link. Expires in 24 hours.",
+  "bd3e8ee785b40836": "Works once for one person and expires in 24 hours.",
   "f174b5d3c91658f9": "스레드는 대화와 코드와 함께 이동하며, 푸시하지 않은 커밋과 커밋하지 않은 변경 사항도 포함됩니다. 이 사본은 읽기 전용이 됩니다.",
   "a87c05459518cd4a": "이 기기에 전송 대기 중인 메시지가 있습니다. 먼저 보내거나 삭제하세요.",
   "7fa8a4d836b4d075": "이 머신에는 연결된 머신이 없습니다. 데스크톱 또는 웹의 설정에서 연결하세요.",

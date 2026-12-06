@@ -10428,6 +10428,60 @@
       "t": "s"
     }
   },
+  "76cd90d3da00dc74": "The environment returned an unusable canvas address.",
+  "83767b4cb07d924e": "Could not open canvas",
+  "d573c9ea31c6102f": "Canvas saved",
+  "a9a5304a3de856a9": "Saved to this project's library.",
+  "ab4dde7c1a68708f": "Saved to your library.",
+  "57d80d4fc9836918": "Could not save canvas",
+  "cbf5e68b7a8b0614": "Project library",
+  "a88a5f313dac798f": "Saved",
+  "0dd5ea96a23420db": "Save to my library",
+  "09504bbd348eb023": "Save to project library",
+  "3d06c5c1fd078848": "Canvases",
+  "bad706cb42c1a0c5": "Close canvas",
+  "2c9c78ff43263910": "Switch canvas",
+  "83e11ba8bfa4cb34": "Open or save canvas",
+  "232a89eed29951c4": "Maximize canvas",
+  "ecf569141c1551f4": "Saved library",
+  "7b0f71ef8c88d3af": "No canvases yet",
+  "11f294916da49baa": "Ask the agent to open a canvas, or save one to your library on desktop.",
+  "34de70ccfeec00c3": "Canvas action not sent",
+  "37c0bc095d7745e6": "Canvas functions not enabled",
+  "48618bd174daa1e1": "Open a canvas",
+  "087be4f220cd9c0d": "Enabling…",
+  "4a28b56ab348075e": "Enable",
+  "94c4f3009c5576bc": "read",
+  "edcd2172c0976417": "change",
+  "fd3f18b1c0760708": "This canvas's functions are off",
+  "0f39f88799234a3f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Open canvas",
+        "other": ["Open ", ["count"], " canvases"]
+      }
+    ]
+  ],
+  "3ca11df518f899db": "View and operate interactive canvases in this thread",
+  "dbfe42827251a8a0": {
+    "t": "Select",
+    "i": 1,
+    "d": {
+      "b": {
+        "singular": "One canvas",
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " canvases"
+        ]
+      },
+      "t": "s"
+    }
+  },
   "bb42e5259b4a0da4": "T3 Code チームが接続の問題を修正するのに役立ちます。トレースには所要時間、エラーの種類、このアプリセッションの ID、アプリのバージョンが含まれ、スレッド、プロンプト、コードは含まれません。設定 > T3 Code について > 診断 で変更できます。",
   "303f9e0e53a6ce33": [["environment"], " の操作"],
   "380ac33a4ff9f22e": "環境を読み込んでいます",
@@ -10765,6 +10819,7 @@
   "916ef61df1b2381a": "Issue の追加読み込みを再試行",
   "ceb3277ddbff1866": "さらに Issue を読み込む",
   "c0a2d58ea50122a3": "トラッカーが拒否しました。",
+  "da2c47db1e4dca11": "Open canvas",
   "f101ed3586e8039c": "コマンドパレットを閉じる",
   "fc080539514cc277": "コマンド、プロジェクト、スレッドを検索",
   "dbc0288da29ce1d4": "メッセージを検索しています…",
@@ -12062,13 +12117,67 @@
   "7635dd64bbbe10ec": "自動化を開く",
   "36e611becc48c0fc": "プロジェクトのスクリプトはありません",
   "e4cc0c9d2dab4b7a": "このプロジェクトにはまだ保存されたスクリプトがありません",
+  "ff8162706cbcd744": "Stop all guest sharing?",
+  "89f49357fdab9eee": "All guests lose access and every link stops working.",
+  "90a9287acbfc9f3c": "Stop all",
+  "cefb0cc84a29729c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guests active"]
+      }
+    ]
+  ],
+  "d1bf58e8bbb9e326": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guest links active"]
+      }
+    ]
+  ],
+  "86a99c2fdac34df7": "Manage",
   "ff14af278ec777a8": [["guestName"], " からのメッセージを破棄"],
   "8f08cbfce09b2162": [["guestName"], " からのメッセージを送信"],
+  "8c9ee3c3ce41ce2d": "Could not update sharing",
   "fc276e57fc0e5c99": "リンクを共有できませんでした",
   "3e1fb0fa426dd629": "代わりにコピーしてください。",
+  "5c75f611e829b63f": "Create another link",
+  "05aa590a90e198d9": "Checking active links…",
+  "e5e13b96bd3ed1bd": "Add guest link",
+  "7b26b159d0160d74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Active link (", ["count"], ")"],
+        "other": ["Active links (", ["count"], ")"]
+      }
+    ]
+  ],
+  "d01ea0d7c232e91c": "Reusable link",
+  "dda8345fc9abc81c": "Single-use link",
+  "08575e4ec85c7a4a": "Waiting for guest to join",
+  "806ecb4ce37bc55f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " guest joined"],
+        "other": [["count"], " guests joined"]
+      }
+    ]
+  ],
+  "c3634a39f8c033a6": "Revoke",
+  "d4adb9175c806f33": "Anyone with this link can join with their own name. Expires in 24 hours.",
   "c0a91279ab9b7a3e": "1 人に送信してください。リンクは 1 回だけ使用でき、24 時間後に期限が切れます。",
-  "356ec2ce33231586": "ゲストには、コマンドの出力やエージェントの推論を含め、あなたと同じようにスレッドが表示されます。ゲストが送ったメッセージは、あなたが対応するまで保留されます。",
-  "11bb30071c8d00e4": "リンクは 1 回だけ使用でき、24 時間後に期限が切れます。",
+  "d79fdaa159ff8256": "Guests see the full thread, subagents, and canvases in read-only mode. Each message they send waits for your approval.",
+  "c8c74b35b3a5a70f": "Single-use",
+  "7fab6207eb034826": "Reusable",
+  "89309799df54acec": "Multiple people can join from the same link. Expires in 24 hours.",
+  "bd3e8ee785b40836": "Works once for one person and expires in 24 hours.",
   "f174b5d3c91658f9": "スレッドは会話とコードごと移動します。プッシュしていないコミットや未コミットの変更も含まれます。このコピーは読み取り専用になります。",
   "a87c05459518cd4a": "このデバイスに送信待ちのメッセージがあります。先に送信するか破棄してください。",
   "7fa8a4d836b4d075": "このマシンにはリンクされたマシンがありません。デスクトップまたは Web の設定でリンクしてください。",

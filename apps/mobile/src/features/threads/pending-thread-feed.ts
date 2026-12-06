@@ -118,22 +118,28 @@ export function createThreadFeedGrouping() {
 /** Waiting guest messages go after the transcript, oldest first. */
 export function appendGuestPendingMessages(
   presentedFeed: ReadonlyArray<PendingThreadFeedEntry | PendingFoldFeedEntry>,
-  share: ThreadGuestShare | null,
+  sharesInput: ThreadGuestShare | ReadonlyArray<ThreadGuestShare> | null,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ThreadFeedRow> {
-  const pending = share?.messages.filter((message) => message.status === "pending") ?? [];
-  if (share === null || pending.length === 0) return presentedFeed;
-  const guestName = share.guestName ?? resolve(msg("Guest"));
-  return [
-    ...presentedFeed,
-    ...pending.map((message): GuestPendingFeedEntry => ({
-      type: "guest-pending",
-      id: `guest-pending:${message.id}`,
-      createdAt: message.submittedAt,
-      guestName,
-      message,
-    })),
-  ];
+  const shares =
+    sharesInput === null ? [] : Array.isArray(sharesInput) ? sharesInput : [sharesInput];
+  const entries: Array<GuestPendingFeedEntry> = [];
+  for (const share of shares) {
+    const fallbackName = share.guestName ?? resolve(msg("Guest"));
+    for (const message of share.messages) {
+      if (message.status !== "pending") continue;
+      entries.push({
+        type: "guest-pending",
+        id: `guest-pending:${message.id}`,
+        createdAt: message.submittedAt,
+        guestName: message.guestName ?? fallbackName,
+        message,
+      });
+    }
+  }
+  if (entries.length === 0) return presentedFeed;
+  entries.sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
+  return [...presentedFeed, ...entries];
 }
 
 export function appendPendingThreadMessages(

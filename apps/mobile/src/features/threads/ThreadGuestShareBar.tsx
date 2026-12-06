@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   type AtomCommandResult,
@@ -7,13 +8,15 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  listThreadGuestShares,
+  threadShareGuests,
   type ChatAttachment,
   type ScopedThreadRef,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { msg, useGT } from "gt-react-native";
+import { msg, part, plural, useGT } from "gt-react-native";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 
@@ -27,25 +30,32 @@ import { environmentThreadDetails, threadEnvironment } from "../../state/threads
 import { useAtomCommand } from "../../state/use-atom-command";
 import { GUEST_PENDING_BUBBLE_CLASS_NAME, GuestMessageName } from "./guestMessageStyle";
 
-const NO_GUEST_SHARE_ATOM = Atom.make<ThreadGuestShare | null>(null);
+const EMPTY_GUEST_SHARES: ReadonlyArray<ThreadGuestShare> = [];
+const NO_GUEST_SHARES_ATOM = Atom.make<ReadonlyArray<ThreadGuestShare>>(EMPTY_GUEST_SHARES);
 
-function guestShareAtom(ref: ScopedThreadRef) {
-  let previous: ThreadGuestShare | null = null;
+function guestSharesAtom(ref: ScopedThreadRef) {
+  let previous: ReadonlyArray<ThreadGuestShare> = EMPTY_GUEST_SHARES;
   return Atom.make((get) => {
-    const next =
-      get(environmentThreadDetails.threadAtom(ref))?.projection.thread.guestShare ?? null;
+    const thread = get(environmentThreadDetails.threadAtom(ref))?.projection.thread;
+    const next = listThreadGuestShares(thread);
     // The thread record is replaced on unrelated updates; only share changes matter here.
     if (JSON.stringify(next) !== JSON.stringify(previous)) previous = next;
     return previous;
   });
 }
 
-export function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGuestShare | null {
-  const shareAtom = useMemo(
-    () => (threadRef === null ? NO_GUEST_SHARE_ATOM : guestShareAtom(threadRef)),
+export function useThreadGuestShares(
+  threadRef: ScopedThreadRef | null,
+): ReadonlyArray<ThreadGuestShare> {
+  const sharesAtom = useMemo(
+    () => (threadRef === null ? NO_GUEST_SHARES_ATOM : guestSharesAtom(threadRef)),
     [threadRef],
   );
-  return useAtomValue(shareAtom);
+  return useAtomValue(sharesAtom);
+}
+
+export function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGuestShare | null {
+  return useThreadGuestShares(threadRef)[0] ?? null;
 }
 
 function alertOnFailure(failureTitle: string, result: AtomCommandResult<unknown, unknown>) {
@@ -66,31 +76,35 @@ export function ThreadGuestShareBar(props: {
 }) {
   const { threadRef } = props;
   const gt = useGT();
-  const share = useThreadGuestShare(threadRef);
+  const navigation = useNavigation();
+  const shares = useThreadGuestShares(threadRef);
   const closeGuestShare = useAtomCommand(threadEnvironment.closeGuestShare, "stop guest sharing");
   const [busy, setBusy] = useState(false);
-  // The server keeps an expired link so waiting messages stay resolvable; the label flips when
-  // it expires.
-  // Keyed by the expiry, so a replaced link (even one already expired) gets its own timer.
-  const [expiredAt, setExpiredAt] = useState<string | null>(null);
-  const expiresAt = share?.expiresAt;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms a timer that flips the share label when the guest link expires
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const nextExpiryMs = shares.reduce<number | null>((soonest, share) => {
+    const ms = Date.parse(share.expiresAt);
+    if (!Number.isFinite(ms) || ms <= nowMs) return soonest;
+    return soonest === null || ms < soonest ? ms : soonest;
+  }, null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms a timer that flips share status labels when the earliest guest link expires
   useEffect(() => {
-    if (expiresAt === undefined) return;
-    const timer = setTimeout(
-      () => setExpiredAt(expiresAt),
-      Math.max(0, Date.parse(expiresAt) - Date.now()),
-    );
+    if (nextExpiryMs === null) return;
+    const timer = setTimeout(() => setNowMs(Date.now()), Math.max(0, nextExpiryMs - Date.now()));
     return () => clearTimeout(timer);
-  }, [expiresAt]);
-  if (threadRef === null || !share) return null;
+  }, [nextExpiryMs]);
+  if (threadRef === null || shares.length === 0) return null;
 
+  const activeShares = shares.filter((share) => Date.parse(share.expiresAt) > nowMs);
+  const activeGuests = activeShares.flatMap((share) => threadShareGuests(share));
   const disabled = busy || !props.canOperateThread;
   const stopSharing = () =>
     Dialog.confirm({
-      title: gt`Stop sharing?`,
-      message: gt`The guest loses access and the link stops working.`,
-      confirmText: gt`Stop sharing`,
+      title: shares.length > 1 ? gt`Stop all guest sharing?` : gt`Stop sharing?`,
+      message:
+        shares.length > 1
+          ? gt`All guests lose access and every link stops working.`
+          : gt`The guest loses access and the link stops working.`,
+      confirmText: shares.length > 1 ? gt`Stop all` : gt`Stop sharing`,
       destructive: true,
       onConfirm: () => {
         if (disabled) return;
@@ -105,17 +119,40 @@ export function ThreadGuestShareBar(props: {
       },
     });
 
+  const label =
+    activeShares.length === 0
+      ? gt`Guest link expired`
+      : activeGuests.length === 1
+        ? gt`${{ guestName: activeGuests[0]!.name }} is a guest`
+        : activeGuests.length > 1
+          ? gt`${plural(
+              { count: activeGuests.length },
+              { other: part`${{ count: activeGuests.length }} guests active` },
+            )}`
+          : activeShares.length === 1
+            ? gt`Guest link active`
+            : gt`${plural(
+                { count: activeShares.length },
+                { other: part`${{ count: activeShares.length }} guest links active` },
+              )}`;
+
   return (
     <View className="flex-row items-center gap-2 px-4 pb-2">
       <SymbolView name="person.2" size={12} tintColorClassName="accent-foreground-muted" />
       <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-        {expiredAt === share.expiresAt
-          ? gt`Guest link expired`
-          : share.guestName === null
-            ? gt`Guest link active`
-            : gt`${{ guestName: share.guestName }} is a guest`}
+        {label}
       </Text>
-      <Button label={gt`Stop sharing`} tone="text" disabled={disabled} onPress={stopSharing} />
+      <Button
+        label={gt`Manage`}
+        tone="text"
+        onPress={() => navigation.navigate("ThreadGuestShare", threadRef)}
+      />
+      <Button
+        label={shares.length > 1 ? gt`Stop all` : gt`Stop sharing`}
+        tone="text"
+        disabled={disabled}
+        onPress={stopSharing}
+      />
     </View>
   );
 }

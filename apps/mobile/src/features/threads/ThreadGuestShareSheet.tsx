@@ -5,11 +5,18 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import {
+  type EnvironmentId,
+  type GuestSessionId,
+  type GuestShareId,
+  type ThreadGuestShare,
+  type ThreadId,
+  threadShareGuests,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { msg, part, plural, T, useGT, useMessages } from "gt-react-native";
 import { useMemo, useState } from "react";
-import { Platform, ScrollView, Share, View } from "react-native";
+import { Platform, Pressable, ScrollView, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -23,15 +30,12 @@ import { useDeadlinePassed } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { serverEnvironment } from "../../state/server";
-import { environmentThreadDetails } from "../../state/threads";
+import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useThreadGuestShare } from "./ThreadGuestShareBar";
+import { useThreadGuestShares } from "./ThreadGuestShareBar";
 
 const TITLE = msg("Share with guest");
 const COPY_FEEDBACK_DURATION_MS = 1200;
-const PENDING_MESSAGES_NOTICE = msg(
-  "Send or dismiss pending guest messages in the thread before creating a new link.",
-);
 
 type CreateState =
   | { readonly status: "idle" }
@@ -51,15 +55,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     () => scopeThreadRef(environmentId, threadId),
     [environmentId, threadId],
   );
-  const guestShare = useThreadGuestShare(threadRef);
-  const shareExpired = useDeadlinePassed(
-    guestShare === null ? null : Date.parse(guestShare.expiresAt),
-  );
-  const activeShare = shareExpired ? null : guestShare;
-  const hasPendingMessages =
-    guestShare?.messages.some((message) => message.status === "pending") ?? false;
-  // From the thread list the detail loads only now; until it does, an active link is unknown and a
-  // new link would end it without the warning.
+  const shares = useThreadGuestShares(threadRef);
   const thread = useAtomValue(environmentThreadDetails.threadAtom(threadRef));
   const threadLoaded = thread !== null;
   const threadDeleted = useAtomValue(
@@ -71,7 +67,12 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
   });
+  const closeGuestShare = useAtomCommand(threadEnvironment.closeGuestShare, {
+    reportFailure: false,
+  });
+  const [reusable, setReusable] = useState(false);
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const [revokingKey, setRevokingKey] = useState<string | null>(null);
   const [copiedAtMs, setCopiedAtMs] = useState<number | null>(null);
   const copyFeedbackEnded = useDeadlinePassed(
     copiedAtMs === null ? null : copiedAtMs + COPY_FEEDBACK_DURATION_MS,
@@ -83,12 +84,11 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
   usePreventRemove(creating, () => {});
 
   const create = async () => {
-    if (hasPendingMessages) {
-      Dialog.alert(gt`Guest messages are waiting`, m(PENDING_MESSAGES_NOTICE));
-      return;
-    }
     setState({ status: "creating" });
-    const result = await createGuestShare({ environmentId, input: { threadId } });
+    const result = await createGuestShare({
+      environmentId,
+      input: { threadId, reusable },
+    });
     if (result._tag === "Success") {
       setState({ status: "created", url: result.value.url, share: result.value.share });
       return;
@@ -104,6 +104,30 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     });
   };
 
+  const revoke = async (options?: {
+    readonly shareId?: GuestShareId;
+    readonly guestId?: GuestSessionId;
+  }) => {
+    const key = options?.guestId ?? options?.shareId ?? "all";
+    setRevokingKey(key);
+    const result = await closeGuestShare({
+      environmentId,
+      input: {
+        threadId,
+        ...(options?.shareId !== undefined ? { shareId: options.shareId } : {}),
+        ...(options?.guestId !== undefined ? { guestId: options.guestId } : {}),
+      },
+    });
+    setRevokingKey(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      Dialog.alert(
+        gt`Could not update sharing`,
+        error instanceof Error ? error.message : gt`Try again.`,
+      );
+    }
+  };
+
   const copy = async (url: string) => {
     if (!(await tryCopyTextWithHaptic(url, { target: "guest link" }))) {
       Dialog.alert(gt`Could not copy`, gt`Try again.`);
@@ -112,7 +136,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     setCopiedAtMs(Date.now());
   };
 
-  const share = (url: string) => {
+  const shareUrl = (url: string) => {
     // Android ignores `url`; iOS turns a `message` URL into plain text instead of a link preview.
     Share.share(Platform.OS === "ios" ? { url } : { message: url }).catch((cause: unknown) => {
       console.error("Failed to share guest link.", cause);
@@ -123,6 +147,10 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
   const createdShareExpired = useDeadlinePassed(
     state.status === "created" ? Date.parse(state.share.expiresAt) : null,
   );
+  const matchingCreatedShare =
+    state.status === "created"
+      ? (shares.find((candidate) => candidate.id === state.share.id) ?? null)
+      : null;
   const createdLink =
     state.status === "created" &&
     !createdShareExpired &&
@@ -130,7 +158,8 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     (thread === null ||
       DateTime.toEpochMillis(thread.projection.thread.updatedAt) <
         Date.parse(state.share.createdAt) ||
-      (activeShare?.id === state.share.id && activeShare.guestName === null))
+      (matchingCreatedShare !== null &&
+        (matchingCreatedShare.reusable === true || matchingCreatedShare.guestName === null)))
       ? state
       : null;
 
@@ -151,7 +180,11 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
               </Text>
             </View>
             <Text className="px-1 text-xs text-foreground-muted">
-              <T>Send it to one person. It works once and expires in 24 hours.</T>
+              {createdLink.share.reusable ? (
+                <T>Anyone with this link can join with their own name. Expires in 24 hours.</T>
+              ) : (
+                <T>Send it to one person. It works once and expires in 24 hours.</T>
+              )}
             </Text>
           </View>
           <View className="flex-row gap-3">
@@ -169,10 +202,15 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
                 icon="square.and.arrow.up"
                 tone="primary"
                 fullWidth
-                onPress={() => share(createdLink.url)}
+                onPress={() => shareUrl(createdLink.url)}
               />
             </View>
           </View>
+          <Button
+            label={gt`Create another link`}
+            tone="text"
+            onPress={() => setState({ status: "idle" })}
+          />
         </>
       ) : (
         <>
@@ -186,32 +224,57 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </View>
             <Text className="min-w-0 flex-1 text-sm leading-normal text-foreground-secondary">
               <T>
-                The guest sees the thread as you do, including command output and the agent's
-                reasoning. Each message they send waits for you.
+                Guests see the full thread, subagents, and canvases in read-only mode. Each message
+                they send waits for your approval.
               </T>
             </Text>
+          </View>
+          <View className="flex-row gap-2 rounded-2xl border border-border bg-card p-1">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: !reusable }}
+              onPress={() => setReusable(false)}
+              className={`flex-1 items-center rounded-xl py-2 ${!reusable ? "bg-primary" : ""}`}
+            >
+              <Text
+                className={`font-t3-medium text-xs ${
+                  !reusable ? "text-primary-foreground" : "text-foreground-secondary"
+                }`}
+              >
+                <T>Single-use</T>
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: reusable }}
+              onPress={() => setReusable(true)}
+              className={`flex-1 items-center rounded-xl py-2 ${reusable ? "bg-primary" : ""}`}
+            >
+              <Text
+                className={`font-t3-medium text-xs ${
+                  reusable ? "text-primary-foreground" : "text-foreground-secondary"
+                }`}
+              >
+                <T>Reusable</T>
+              </Text>
+            </Pressable>
           </View>
           <View className="gap-1.5">
             {!threadLoaded ? (
               <Text className="text-sm text-foreground-muted">
                 {threadDeleted
                   ? gt`This thread was deleted.`
-                  : (threadLoadError ?? gt`Checking for an active link…`)}
-              </Text>
-            ) : activeShare !== null ? (
-              <Text className="text-sm text-foreground">
-                {activeShare.guestName !== null
-                  ? gt`${{ name: activeShare.guestName }} is a guest. A new link ends their access.`
-                  : gt`A guest link is active. A new link ends the current one.`}
+                  : (threadLoadError ?? gt`Checking active links…`)}
               </Text>
             ) : (
-              <Text className="text-sm text-foreground">
-                <T>The link works once and expires in 24 hours.</T>
+              <Text className="text-sm text-foreground-muted">
+                {reusable ? (
+                  <T>Multiple people can join from the same link. Expires in 24 hours.</T>
+                ) : (
+                  <T>Works once for one person and expires in 24 hours.</T>
+                )}
               </Text>
             )}
-            {hasPendingMessages ? (
-              <Text className="text-sm text-foreground-muted">{m(PENDING_MESSAGES_NOTICE)}</Text>
-            ) : null}
             {state.status === "failed" ? (
               <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
                 {state.message}
@@ -224,18 +287,90 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
                 ? gt`Creating link…`
                 : state.status === "failed"
                   ? gt`Try again`
-                  : activeShare !== null
-                    ? gt`Create new link`
+                  : shares.length > 0
+                    ? gt`Add guest link`
                     : gt`Create link`
             }
             tone="primary"
             fullWidth
             loading={creating}
-            disabled={!canCreate || !threadLoaded || hasPendingMessages}
+            disabled={!canCreate || !threadLoaded}
             onPress={() => void create()}
           />
         </>
       )}
+
+      {shares.length > 0 ? (
+        <View className="gap-3 border-t border-border pt-4">
+          <View className="flex-row items-center justify-between">
+            <Text className="font-t3-medium text-xs uppercase tracking-wide text-foreground-muted">
+              {gt`${plural(
+                { count: shares.length },
+                {
+                  one: part`Active link (${{ count: shares.length }})`,
+                  other: part`Active links (${{ count: shares.length }})`,
+                },
+              )}`}
+            </Text>
+            <Button
+              label={gt`Stop all`}
+              tone="text"
+              disabled={revokingKey !== null}
+              onPress={() => void revoke()}
+            />
+          </View>
+          {shares.map((share) => {
+            const guests = threadShareGuests(share);
+            return (
+              <View
+                key={share.id}
+                className="gap-2 rounded-2xl border border-border bg-card px-3.5 py-3"
+              >
+                <View className="flex-row items-center justify-between gap-2">
+                  <View className="min-w-0 flex-1">
+                    <Text className="font-t3-medium text-sm text-foreground" numberOfLines={1}>
+                      {share.reusable ? gt`Reusable link` : gt`Single-use link`}
+                    </Text>
+                    <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                      {guests.length === 0
+                        ? gt`Waiting for guest to join`
+                        : gt`${plural(
+                            { count: guests.length },
+                            {
+                              one: part`${{ count: guests.length }} guest joined`,
+                              other: part`${{ count: guests.length }} guests joined`,
+                            },
+                          )}`}
+                    </Text>
+                  </View>
+                  <Button
+                    label={gt`Revoke`}
+                    tone="text"
+                    disabled={revokingKey !== null}
+                    onPress={() => void revoke({ shareId: share.id })}
+                  />
+                </View>
+                {guests.map((guest) => (
+                  <View
+                    key={guest.id}
+                    className="flex-row items-center justify-between gap-2 border-t border-border/60 pt-2"
+                  >
+                    <Text className="min-w-0 flex-1 text-xs text-foreground" numberOfLines={1}>
+                      {guest.name}
+                    </Text>
+                    <Button
+                      label={gt`Remove`}
+                      tone="text"
+                      disabled={revokingKey !== null}
+                      onPress={() => void revoke({ shareId: share.id, guestId: guest.id })}
+                    />
+                  </View>
+                ))}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
     </ScrollView>
   );
 
