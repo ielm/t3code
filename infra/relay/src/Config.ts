@@ -40,6 +40,15 @@ export const legacyTunnelGraceMinutesConfig = Config.option(
   ),
 );
 
+const RELAY_DEFAULT_MANAGED_TUNNEL_LIMIT = "RELAY_DEFAULT_MANAGED_TUNNEL_LIMIT";
+
+export const defaultManagedTunnelLimitConfig = Config.option(
+  Config.schema(
+    Schema.NumberFromString.pipe(Schema.check(Schema.isInt(), Schema.isGreaterThan(0))),
+    RELAY_DEFAULT_MANAGED_TUNNEL_LIMIT,
+  ),
+);
+
 export interface ApnsCredentials {
   readonly teamId: string;
   readonly keyId: string;
@@ -73,6 +82,7 @@ export class RelayConfiguration extends Context.Service<
     readonly managedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyManagedEndpointCleanupMode?: ManagedEndpointCleanupMode;
     readonly legacyTunnelGraceMinutes?: number;
+    readonly defaultManagedTunnelLimit?: number;
     readonly t3Chat?: T3ChatSettings;
   }
 >()("t3code-relay/Config/RelayConfiguration") {}

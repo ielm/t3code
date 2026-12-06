@@ -270,6 +270,7 @@ const releasePortalIosCommand = Command.make(
       T3CODE_MOBILE_VERSION: validVersion,
       T3CODE_MOBILE_BUILD_NUMBER: buildNumber,
       T3CODE_APPLE_TEAM_ID: signing.appleTeamId,
+      T3CODE_MOBILE_ASSOCIATED_DOMAINS: "1",
       T3CODE_MOBILE_UPDATES_ENABLED: "0",
       T3CODE_IOS_DISABLE_EXTENSIONS: args.disableExtensions ? "1" : "0",
       T3CODE_RELAY_URL: PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_RELAY_URL,

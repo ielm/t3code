@@ -87,7 +87,7 @@ const VARIANT_CONFIG = {
     scheme: "t3code-preview",
     iosBundleIdentifier: "com.ielm.portal.preview",
     androidPackage: "com.ielm.portal.preview",
-    relyingParty: "clerk.t3.codes",
+    relyingParty: "clerk.ielm.io",
     assets: PREVIEW_ASSETS,
   },
   production: {
@@ -95,7 +95,7 @@ const VARIANT_CONFIG = {
     scheme: "t3code",
     iosBundleIdentifier: "com.ielm.portal",
     androidPackage: "com.ielm.portal",
-    relyingParty: "clerk.t3.codes",
+    relyingParty: "clerk.ielm.io",
     assets: RELEASE_ASSETS,
   },
 } as const;

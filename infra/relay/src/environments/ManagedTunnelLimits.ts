@@ -4,10 +4,12 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import { DEFAULT_MANAGED_TUNNEL_LIMIT, T3CHAT_PLAN_TUNNEL_LIMITS } from "@t3tools/contracts/relay";
 
+import * as RelayConfiguration from "../Config.ts";
 import * as RelayDb from "../db.ts";
 import {
   relayEnvironmentLinks,
@@ -116,6 +118,9 @@ export class ManagedTunnelLimits extends Context.Service<
 const make = Effect.gen(function* () {
   const db = yield* RelayDb.RelayDb;
   const t3Chat = yield* T3ChatAccounts.T3ChatAccounts;
+  const config = yield* Effect.serviceOption(RelayConfiguration.RelayConfiguration);
+  const defaultLimit =
+    Option.getOrUndefined(config)?.defaultManagedTunnelLimit ?? DEFAULT_MANAGED_TUNNEL_LIMIT;
 
   // Asked only at the cap, so most links never call T3 Chat. Any failure keeps the lower cap.
   const t3ChatTunnelLimit = (userId: string) =>
@@ -146,7 +151,11 @@ const make = Effect.gen(function* () {
 
   return ManagedTunnelLimits.of({
     getOverride: Effect.fn("relay.managed_tunnel_limits.get_override")(function* (input) {
-      return yield* loadOverride(input.userId);
+      const override = yield* loadOverride(input.userId);
+      if (override !== null) return override;
+      return !t3Chat.available && defaultLimit !== DEFAULT_MANAGED_TUNNEL_LIMIT
+        ? defaultLimit
+        : null;
     }),
     withCapacity: Effect.fn("relay.managed_tunnel_limits.with_capacity")(function* <A, E, R>(
       input: { readonly userId: string; readonly environmentId: string },
@@ -170,7 +179,7 @@ const make = Effect.gen(function* () {
           );
 
         const override = yield* loadOverride(input.userId);
-        const baseMaxTunnels = override ?? DEFAULT_MANAGED_TUNNEL_LIMIT;
+        const baseMaxTunnels = override ?? defaultLimit;
 
         const pendingCutoff = DateTime.formatIso(
           DateTime.subtract(yield* DateTime.now, {
