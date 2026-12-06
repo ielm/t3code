@@ -34,10 +34,11 @@ const EXPECTED_PRODUCT_NAME = "Portal";
 const MAC_ARCHES = ["arm64", "x64"] as const;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
 export const PORTAL_T3_CONNECT_PUBLIC_DEFAULTS = {
-  T3CODE_CLERK_PUBLISHABLE_KEY: "pk_live_Y2xlcmsudDMuY29kZXMk",
+  T3CODE_CLERK_PUBLISHABLE_KEY: "pk_live_Y2xlcmsuaWVsbS5pbyQ",
   T3CODE_CLERK_JWT_TEMPLATE: "t3-relay",
-  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "hzxSgY2cH10sDU2r",
-  T3CODE_RELAY_URL: "https://relay.t3.codes",
+  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "RYCH6QYRhcq6tPP9",
+  T3CODE_RELAY_URL: "https://relay.ielm.io",
+  T3CODE_HOSTED_APP_URL: "https://portal.ielm.io",
 } as const;
 const STARTER_CANVAS_SENTINEL_PARTS = [
   "apps",
@@ -102,6 +103,8 @@ export function resolvePortalT3ConnectEnv(
       PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID,
     T3CODE_RELAY_URL:
       env.T3CODE_RELAY_URL?.trim() || PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_RELAY_URL,
+    T3CODE_HOSTED_APP_URL:
+      env.T3CODE_HOSTED_APP_URL?.trim() || PORTAL_T3_CONNECT_PUBLIC_DEFAULTS.T3CODE_HOSTED_APP_URL,
   };
 }
 

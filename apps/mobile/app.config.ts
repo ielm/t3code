@@ -114,8 +114,8 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
-// Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
-const HOSTED_APP_HOST = "app.t3.codes";
+// Copied thread links open the app. portal.ielm.io/.well-known lists every variant's identifiers.
+const HOSTED_APP_HOST = process.env.T3CODE_HOSTED_APP_HOST?.trim() || "portal.ielm.io";
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
