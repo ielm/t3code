@@ -3,6 +3,8 @@ import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
   RelayAgentAwarenessPreferences,
+  RelayEnvironmentGrantPreset,
+  RelayEnvironmentGrantStatus,
   RelayManagedEndpointOrigin,
 } from "@t3tools/contracts/relay";
 import {
@@ -221,5 +223,63 @@ export const relayAccountDeletions = pgTable(
     index("idx_relay_account_deletions_pending")
       .on(table.attempts, table.requestedAt)
       .where(sql`${table.completedAt} is null`),
+  ],
+);
+
+export const relayUsers = pgTable(
+  "relay_users",
+  {
+    userId: varchar("user_id", { length: 191 }).primaryKey(),
+    displayName: text("display_name").notNull(),
+    primaryEmail: varchar("primary_email", { length: 320 }),
+    avatarUrl: text("avatar_url"),
+    autoAcceptShares: boolean("auto_accept_shares").notNull().default(false),
+    updatedAt: varchar("updated_at", { length: 64 }).notNull(),
+  },
+  (table) => [index("idx_relay_users_primary_email").on(table.primaryEmail)],
+);
+
+export const relayCircles = pgTable(
+  "relay_circles",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    slug: varchar("slug", { length: 64 }).notNull(),
+    name: text("name").notNull(),
+    createdAt: varchar("created_at", { length: 64 }).notNull(),
+  },
+  (table) => [uniqueIndex("idx_relay_circles_slug").on(table.slug)],
+);
+
+export const relayCircleMembers = pgTable(
+  "relay_circle_members",
+  {
+    circleId: varchar("circle_id", { length: 64 }).notNull(),
+    userId: varchar("user_id", { length: 191 }).notNull(),
+    role: varchar("role", { length: 32 }).notNull().default("member"),
+    joinedAt: varchar("joined_at", { length: 64 }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.circleId, table.userId] }),
+    index("idx_relay_circle_members_user").on(table.userId),
+  ],
+);
+
+export const relayEnvironmentGrants = pgTable(
+  "relay_environment_grants",
+  {
+    grantId: varchar("grant_id", { length: 128 }).primaryKey(),
+    environmentId: varchar("environment_id", { length: 191 }).notNull(),
+    ownerUserId: varchar("owner_user_id", { length: 191 }).notNull(),
+    granteeUserId: varchar("grantee_user_id", { length: 191 }).notNull(),
+    role: varchar("role", { length: 32 }).notNull().$type<RelayEnvironmentGrantPreset>(),
+    scopeSummary: text("scope_summary").notNull(),
+    status: varchar("status", { length: 32 }).notNull().$type<RelayEnvironmentGrantStatus>(),
+    expiresAt: varchar("expires_at", { length: 64 }),
+    createdAt: varchar("created_at", { length: 64 }).notNull(),
+    updatedAt: varchar("updated_at", { length: 64 }).notNull(),
+  },
+  (table) => [
+    index("idx_relay_environment_grants_grantee").on(table.granteeUserId, table.status),
+    index("idx_relay_environment_grants_environment").on(table.environmentId, table.granteeUserId),
   ],
 );

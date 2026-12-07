@@ -1,6 +1,7 @@
 import {
   RelayAccessTokenType,
   RelayApi,
+  type RelayAccountPreferences,
   type RelayClientEnvironmentRecord,
   type RelayClientDeviceRecord,
   RelayConnectEnvironmentEndpoint,
@@ -9,6 +10,7 @@ import {
   RelayDpopTokenExchangeGrantType,
   type RelayEnvironmentConnectRequest,
   type RelayEnvironmentConnectResponse,
+  type RelayEnvironmentGrantActionResponse,
   type RelayEnvironmentLinkChallengeRequest,
   type RelayEnvironmentLinkChallengeResponse,
   type RelayEnvironmentLinkRequest,
@@ -17,11 +19,14 @@ import {
   RelayExchangeDpopAccessTokenEndpoint,
   RelayGetEnvironmentStatusEndpoint,
   RelayJwtSubjectTokenType,
+  type RelayListPeopleResponse,
+  type RelayLookupPersonByEmailResponse,
   type RelayAgentActivitySnapshotResponse,
   type RelayLiveActivityRegistrationRequest,
   RelayMobileRegistrationScope,
   type RelayOkResponse,
   type RelayPublicClientId,
+  type RelaySharedEnvironmentRecord,
   type RelayT3ChatLinkRequestResponse,
   type RelayT3ChatLinkResponse,
   RelayRegisterDeviceEndpoint,
@@ -108,6 +113,12 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "read linked T3 Chat account",
   "start T3 Chat linking",
   "unlink T3 Chat account",
+  "list Portal people",
+  "lookup Portal person",
+  "read Portal account preferences",
+  "update Portal account preferences",
+  "accept shared environment invite",
+  "decline shared environment invite",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -127,6 +138,12 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay T3 Chat link lookup",
   "Relay T3 Chat link request",
   "Relay T3 Chat unlinking",
+  "Portal people directory lookup",
+  "Portal person email lookup",
+  "Portal account preferences lookup",
+  "Portal account preferences update",
+  "Shared environment invite acceptance",
+  "Shared environment invite decline",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -146,6 +163,12 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay T3 Chat link lookup": msg("Relay T3 Chat link lookup timed out."),
   "Relay T3 Chat link request": msg("Relay T3 Chat link request timed out."),
   "Relay T3 Chat unlinking": msg("Relay T3 Chat unlinking timed out."),
+  "Portal people directory lookup": msg("Portal people directory lookup timed out."),
+  "Portal person email lookup": msg("Portal person email lookup timed out."),
+  "Portal account preferences lookup": msg("Portal account preferences lookup timed out."),
+  "Portal account preferences update": msg("Portal account preferences update timed out."),
+  "Shared environment invite acceptance": msg("Shared environment invite acceptance timed out."),
+  "Shared environment invite decline": msg("Shared environment invite decline timed out."),
 };
 
 export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedRelayRequestTimeoutError>()(
@@ -243,6 +266,30 @@ const REQUEST_FAILED_TEXT: Record<
   "unlink T3 Chat account": {
     failed: msg("Could not unlink T3 Chat account."),
     failedWithDetail: msg("Could not unlink T3 Chat account:"),
+  },
+  "list Portal people": {
+    failed: msg("Could not load Portal people."),
+    failedWithDetail: msg("Could not load Portal people:"),
+  },
+  "lookup Portal person": {
+    failed: msg("Could not look up that person."),
+    failedWithDetail: msg("Could not look up that person:"),
+  },
+  "read Portal account preferences": {
+    failed: msg("Could not load Portal account preferences."),
+    failedWithDetail: msg("Could not load Portal account preferences:"),
+  },
+  "update Portal account preferences": {
+    failed: msg("Could not update Portal account preferences."),
+    failedWithDetail: msg("Could not update Portal account preferences:"),
+  },
+  "accept shared environment invite": {
+    failed: msg("Could not accept the shared environment invite."),
+    failedWithDetail: msg("Could not accept the shared environment invite:"),
+  },
+  "decline shared environment invite": {
+    failed: msg("Could not decline the shared environment invite."),
+    failedWithDetail: msg("Could not decline the shared environment invite:"),
   },
 };
 
@@ -375,6 +422,12 @@ export interface ManagedRelayClientLayerOptions {
   readonly accessTokenStore?: ManagedRelayAccessTokenStore;
 }
 
+export interface ManagedRelayEnvironmentsCatalog {
+  readonly environments: ReadonlyArray<RelayClientEnvironmentRecord>;
+  readonly shared: ReadonlyArray<RelaySharedEnvironmentRecord>;
+  readonly pendingInvites: ReadonlyArray<RelaySharedEnvironmentRecord>;
+}
+
 export class ManagedRelayClient extends Context.Service<
   ManagedRelayClient,
   {
@@ -382,6 +435,31 @@ export class ManagedRelayClient extends Context.Service<
     readonly listEnvironments: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientEnvironmentRecord>, ManagedRelayClientError>;
+    readonly listEnvironmentsWithShares?: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<ManagedRelayEnvironmentsCatalog, ManagedRelayClientError>;
+    readonly listPeople?: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayListPeopleResponse, ManagedRelayClientError>;
+    readonly lookupPersonByEmail?: (input: {
+      readonly clerkToken: string;
+      readonly email: string;
+    }) => Effect.Effect<RelayLookupPersonByEmailResponse, ManagedRelayClientError>;
+    readonly getAccountPreferences?: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayAccountPreferences, ManagedRelayClientError>;
+    readonly updateAccountPreferences?: (input: {
+      readonly clerkToken: string;
+      readonly autoAcceptShares: boolean;
+    }) => Effect.Effect<RelayAccountPreferences, ManagedRelayClientError>;
+    readonly acceptEnvironmentGrant?: (input: {
+      readonly clerkToken: string;
+      readonly grantId: string;
+    }) => Effect.Effect<RelayEnvironmentGrantActionResponse, ManagedRelayClientError>;
+    readonly declineEnvironmentGrant?: (input: {
+      readonly clerkToken: string;
+      readonly grantId: string;
+    }) => Effect.Effect<RelayEnvironmentGrantActionResponse, ManagedRelayClientError>;
     readonly listDevices: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientDeviceRecord>, ManagedRelayClientError>;
@@ -552,6 +630,15 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
   return ManagedRelayClient.of({
     relayUrl,
     listEnvironments: unavailable("clientRuntime.managedRelay.listEnvironments"),
+    listEnvironmentsWithShares: unavailable(
+      "clientRuntime.managedRelay.listEnvironmentsWithShares",
+    ),
+    listPeople: unavailable("clientRuntime.managedRelay.listPeople"),
+    lookupPersonByEmail: unavailable("clientRuntime.managedRelay.lookupPersonByEmail"),
+    getAccountPreferences: unavailable("clientRuntime.managedRelay.getAccountPreferences"),
+    updateAccountPreferences: unavailable("clientRuntime.managedRelay.updateAccountPreferences"),
+    acceptEnvironmentGrant: unavailable("clientRuntime.managedRelay.acceptEnvironmentGrant"),
+    declineEnvironmentGrant: unavailable("clientRuntime.managedRelay.declineEnvironmentGrant"),
     listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
     createEnvironmentLinkChallenge: unavailable(
       "clientRuntime.managedRelay.createEnvironmentLinkChallenge",
@@ -864,6 +951,107 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
       Effect.withSpan("clientRuntime.managedRelay.listEnvironments"),
+      withRelayClientTracing,
+    ),
+    listEnvironmentsWithShares: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .listEnvironments({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.map((response) => ({
+              environments: response.environments,
+              shared: response.shared ?? [],
+              pendingInvites: response.pendingInvites ?? [],
+            })),
+            Effect.mapError(relayRequestError("list relay-managed environments")),
+            timeoutRelayRequest("Relay environment listing"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.listEnvironmentsWithShares"),
+      withRelayClientTracing,
+    ),
+    listPeople: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .listPeople({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("list Portal people")),
+            timeoutRelayRequest("Portal people directory lookup"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.listPeople"),
+      withRelayClientTracing,
+    ),
+    lookupPersonByEmail: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .lookupPersonByEmail({
+            headers: bearerHeaders(input.clerkToken),
+            payload: { email: input.email },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("lookup Portal person")),
+            timeoutRelayRequest("Portal person email lookup"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.lookupPersonByEmail"),
+      withRelayClientTracing,
+    ),
+    getAccountPreferences: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .getAccountPreferences({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("read Portal account preferences")),
+            timeoutRelayRequest("Portal account preferences lookup"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.getAccountPreferences"),
+      withRelayClientTracing,
+    ),
+    updateAccountPreferences: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .updateAccountPreferences({
+            headers: bearerHeaders(input.clerkToken),
+            payload: { autoAcceptShares: input.autoAcceptShares },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("update Portal account preferences")),
+            timeoutRelayRequest("Portal account preferences update"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.updateAccountPreferences"),
+      withRelayClientTracing,
+    ),
+    acceptEnvironmentGrant: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .acceptEnvironmentGrant({
+            headers: bearerHeaders(input.clerkToken),
+            params: { grantId: input.grantId },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("accept shared environment invite")),
+            timeoutRelayRequest("Shared environment invite acceptance"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.acceptEnvironmentGrant"),
+      withRelayClientTracing,
+    ),
+    declineEnvironmentGrant: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .declineEnvironmentGrant({
+            headers: bearerHeaders(input.clerkToken),
+            params: { grantId: input.grantId },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("decline shared environment invite")),
+            timeoutRelayRequest("Shared environment invite decline"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.declineEnvironmentGrant"),
       withRelayClientTracing,
     ),
     listDevices: Effect.fnUntraced(

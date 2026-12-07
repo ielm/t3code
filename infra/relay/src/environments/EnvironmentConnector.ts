@@ -43,6 +43,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 
 import { diagnoseEndpointFailure } from "./endpointFailure.ts";
+import * as EnvironmentGrants from "./EnvironmentGrants.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
 import * as RelayConfiguration from "../Config.ts";
@@ -130,6 +131,7 @@ export type EnvironmentConnectorError =
   | EnvironmentMintRequestTimedOut
   | EnvironmentMintResponseInvalid
   | EnvironmentLinks.EnvironmentLinkLookupPersistenceError
+  | EnvironmentGrants.EnvironmentGrantPersistenceError
   | ManagedEndpointAllocations.ManagedEndpointAllocationPersistenceError;
 
 const ENVIRONMENT_MINT_REQUEST_TIMEOUT_MS = 10_000;
@@ -370,6 +372,7 @@ export function validateManagedEndpoint(input: {
 
 const make = Effect.gen(function* () {
   const links = yield* EnvironmentLinks.EnvironmentLinks;
+  const grantsOption = yield* Effect.serviceOption(EnvironmentGrants.EnvironmentGrants);
   const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
   const settings = yield* RelayConfiguration.RelayConfiguration;
   const httpClient = yield* HttpClient.HttpClient;
@@ -377,6 +380,43 @@ const make = Effect.gen(function* () {
   const signature = yield* Signature.Signature;
   const mint = yield* CloudMintSigner.CloudMintSigner;
   const relayIssuer = normalizeRelayIssuer(settings.relayIssuer);
+  const resolveLinkAndAllocation = Effect.fn("relay.environment_connector.resolve_target")(
+    function* (input: { readonly userId: string; readonly environmentId: string }) {
+      const own = yield* Effect.all(
+        {
+          link: links.getForUser(input),
+          allocation: allocations.get(input),
+        },
+        { concurrency: 2 },
+      );
+      if (own.link) {
+        return own;
+      }
+      if (Option.isNone(grantsOption)) {
+        return own;
+      }
+      const grant = yield* grantsOption.value.findActiveAcceptedGrant({
+        environmentId: input.environmentId,
+        granteeUserId: input.userId,
+      });
+      if (!grant) {
+        return own;
+      }
+      return yield* Effect.all(
+        {
+          link: links.getForUser({
+            userId: grant.ownerUserId,
+            environmentId: input.environmentId,
+          }),
+          allocation: allocations.get({
+            userId: grant.ownerUserId,
+            environmentId: input.environmentId,
+          }),
+        },
+        { concurrency: 2 },
+      );
+    },
+  );
   const makeEnvironmentClient = (httpBaseUrl: string) =>
     makeEnvironmentHttpApiClient(httpBaseUrl).pipe(
       Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -412,13 +452,7 @@ const make = Effect.gen(function* () {
         "relay.environment_id": input.environmentId,
         "relay.operation": "status",
       });
-      const { link, allocation } = yield* Effect.all(
-        {
-          link: links.getForUser(input),
-          allocation: allocations.get(input),
-        },
-        { concurrency: 2 },
-      );
+      const { link, allocation } = yield* resolveLinkAndAllocation(input);
       if (!link) {
         return yield* new EnvironmentConnectNotAuthorized({
           environmentId: input.environmentId,
@@ -575,13 +609,7 @@ const make = Effect.gen(function* () {
           reason: "client_proof_key_thumbprint_missing",
         });
       }
-      const { link, allocation } = yield* Effect.all(
-        {
-          link: links.getForUser(input),
-          allocation: allocations.get(input),
-        },
-        { concurrency: 2 },
-      );
+      const { link, allocation } = yield* resolveLinkAndAllocation(input);
       if (!link) {
         return yield* new EnvironmentConnectNotAuthorized({
           environmentId: input.environmentId,

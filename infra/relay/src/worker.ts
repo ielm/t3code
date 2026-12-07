@@ -44,6 +44,7 @@ import * as Devices from "./agentActivity/Devices.ts";
 import * as DpopProofs from "./auth/DpopProofs.ts";
 import * as RelayTokens from "./auth/RelayTokens.ts";
 import * as EnvironmentCredentials from "./environments/EnvironmentCredentials.ts";
+import * as EnvironmentGrants from "./environments/EnvironmentGrants.ts";
 import * as EnvironmentLinks from "./environments/EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./environments/ManagedEndpointAllocations.ts";
 import * as LiveActivities from "./agentActivity/LiveActivities.ts";
@@ -80,6 +81,7 @@ import * as HookForwarder from "./hooks/HookForwarder.ts";
 import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
 import * as AccountDeletion from "./accounts/AccountDeletion.ts";
 import * as AccountEmails from "./accounts/AccountEmails.ts";
+import * as Directory from "./accounts/Directory.ts";
 import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
@@ -113,6 +115,7 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerTokenApi,
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
+  RelayHttpApi.layerAdminApi,
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
@@ -211,6 +214,12 @@ export const layer = Api.make(
     const defaultManagedTunnelLimit = Option.getOrUndefined(
       yield* RelayConfiguration.defaultManagedTunnelLimitConfig,
     );
+    const adminSecret = Option.getOrUndefined(
+      Option.filter(
+        yield* Config.option(Config.Redacted("RELAY_ADMIN_SECRET")),
+        (value) => Redacted.value(value).trim().length > 0,
+      ),
+    );
     // Endpoint keys and their hashes differ by stage, including in shared accounts.
     const hookRateLimit = yield* Cloudflare.RateLimit("HOOK_RATE_LIMIT", {
       namespaceId: 1001,
@@ -289,6 +298,7 @@ export const layer = Api.make(
         legacyManagedEndpointCleanupMode,
         ...(legacyTunnelGraceMinutes === undefined ? {} : { legacyTunnelGraceMinutes }),
         ...(defaultManagedTunnelLimit === undefined ? {} : { defaultManagedTunnelLimit }),
+        ...(adminSecret === undefined ? {} : { adminSecret }),
         ...(t3ChatLinkSecret
           ? { t3Chat: { baseUrl: t3ChatBaseUrl, linkSecret: t3ChatLinkSecret } }
           : {}),
@@ -396,6 +406,8 @@ export const layer = Api.make(
       Layer.provideMerge(
         Layer.mergeAll(
           CloudflareApiPause.layer,
+          Directory.layer,
+          EnvironmentGrants.layer,
           EnvironmentLinks.layer,
           ManagedEndpointAllocations.layer,
           ManagedTunnelLimits.layer,
@@ -522,6 +534,7 @@ export const layer = Api.make(
       Layer.provideMerge(RelayHttpApi.layerClientAuth),
       Layer.provideMerge(RelayHttpApi.layerDpopClientAuth),
       Layer.provideMerge(RelayHttpApi.layerEnvironmentAuth),
+      Layer.provideMerge(RelayHttpApi.layerAdminAuth),
       Layer.provide(layerRuntime),
     );
 

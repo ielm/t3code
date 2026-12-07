@@ -127,7 +127,15 @@ import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
   AuthAccessStreamError,
   AuthAccessStreamEvent,
+  EnvironmentAuditLogListInput,
+  EnvironmentAuditLogListResult,
   EnvironmentAuthorizationError,
+  EnvironmentGrantError,
+  EnvironmentGrantListResult,
+  EnvironmentGrantRevokeInput,
+  EnvironmentGrantRevokeResult,
+  EnvironmentGrantUpsertInput,
+  EnvironmentGrantUpsertResult,
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
@@ -817,6 +825,10 @@ export const WS_METHODS = {
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
+  authListEnvironmentGrants: "auth.listEnvironmentGrants",
+  authUpsertEnvironmentGrant: "auth.upsertEnvironmentGrant",
+  authRevokeEnvironmentGrant: "auth.revokeEnvironmentGrant",
+  authListAccessAuditLog: "auth.listAccessAuditLog",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
 } as const;
 
@@ -2754,6 +2766,30 @@ const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   stream: true,
 });
 
+const WsAuthListEnvironmentGrantsRpc = Rpc.make(WS_METHODS.authListEnvironmentGrants, {
+  payload: Schema.Struct({}),
+  success: EnvironmentGrantListResult,
+  error: Schema.Union([EnvironmentGrantError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthUpsertEnvironmentGrantRpc = Rpc.make(WS_METHODS.authUpsertEnvironmentGrant, {
+  payload: EnvironmentGrantUpsertInput,
+  success: EnvironmentGrantUpsertResult,
+  error: Schema.Union([EnvironmentGrantError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokeEnvironmentGrantRpc = Rpc.make(WS_METHODS.authRevokeEnvironmentGrant, {
+  payload: EnvironmentGrantRevokeInput,
+  success: EnvironmentGrantRevokeResult,
+  error: Schema.Union([EnvironmentGrantError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthListAccessAuditLogRpc = Rpc.make(WS_METHODS.authListAccessAuditLog, {
+  payload: EnvironmentAuditLogListInput,
+  success: EnvironmentAuditLogListResult,
+  error: Schema.Union([EnvironmentGrantError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetrySnapshot,
@@ -3028,6 +3064,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsAuthListEnvironmentGrantsRpc,
+  WsAuthUpsertEnvironmentGrantRpc,
+  WsAuthRevokeEnvironmentGrantRpc,
+  WsAuthListAccessAuditLogRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

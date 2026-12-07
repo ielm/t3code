@@ -24,6 +24,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,
+  useManagedRelayEnvironmentsCatalog,
 } from "./managedRelayState";
 
 function linkedAtLabel(value: string, locale: string, resolve: MessageResolver): string {
@@ -63,6 +64,8 @@ export function T3ConnectProfilePage() {
   const m = useMessages();
   const locale = useFormattingLocale();
   const environmentsState = useManagedRelayEnvironments();
+  const catalogState = useManagedRelayEnvironmentsCatalog();
+  const sharedMachines = catalogState.data?.shared ?? [];
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
     reportFailure: false,
   });
@@ -238,6 +241,23 @@ Trace ID: ${{ traceId }}`
           subtitle={gt`Link a server from its local Settings to reach it through ${{ product: "Portal Connect" }}.`}
         />
       )}
+
+      {sharedMachines.length > 0 ? (
+        <>
+          <ClerkSectionHeader>{gt`Shared with me`}</ClerkSectionHeader>
+          {sharedMachines.map((shared) => (
+            <ClerkRow
+              key={shared.grantId}
+              title={shared.label}
+              subtitle={
+                shared.scopeSummary
+                  ? gt`Shared by ${{ owner: shared.ownerDisplayName }} · ${{ summary: shared.scopeSummary }}`
+                  : gt`Shared by ${{ owner: shared.ownerDisplayName }}`
+              }
+            />
+          ))}
+        </>
+      ) : null}
 
       <Text className="px-6 pt-6 text-xs leading-normal text-clerk-foreground-muted">
         <T>Connections on this device are managed in Settings.</T>

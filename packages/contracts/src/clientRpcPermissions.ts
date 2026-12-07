@@ -114,6 +114,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.canvasLibraryRemove]: AuthFilesystemWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.authUpsertEnvironmentGrant]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokeEnvironmentGrant]: AuthAccessWriteScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,

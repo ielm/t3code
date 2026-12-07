@@ -2,6 +2,7 @@ import {
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
   type EnvironmentCloudRelayConfigResult,
+  type EnvironmentGrantRecord,
 } from "@t3tools/contracts";
 import {
   RelayCloudEnvironmentHealthProofPayload,
@@ -62,6 +63,8 @@ import * as HttpServer from "effect/http/HttpServer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as AuthAccessAuditLog from "../persistence/AuthAccessAuditLog.ts";
+import * as AuthEnvironmentGrants from "../persistence/AuthEnvironmentGrants.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -506,6 +509,8 @@ export class CloudLink extends Context.Service<
       | CliTokenManager.CloudCliTokenManagerError
       | HttpClientError.HttpClientError
     >;
+    readonly syncEnvironmentGrant: (grant: EnvironmentGrantRecord) => Effect.Effect<boolean>;
+    readonly revokeEnvironmentGrant: (grantId: string) => Effect.Effect<boolean>;
   }
 >()("t3/cloud/CloudLink") {}
 
@@ -1477,6 +1482,98 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const environmentGrantsOption = yield* Effect.serviceOption(
+    AuthEnvironmentGrants.AuthEnvironmentGrantRepository,
+  );
+  const auditLogOption = yield* Effect.serviceOption(
+    AuthAccessAuditLog.AuthAccessAuditLogRepository,
+  );
+
+  const resolveAuthorizedSubject = Effect.fn("environment.cloud.resolveAuthorizedSubject")(
+    function* (subjectUserId: string, linkedCloudUserId: string, now: DateTime.DateTime) {
+      if (subjectUserId === linkedCloudUserId) {
+        return { kind: "owner" as const };
+      }
+      if (Option.isNone(environmentGrantsOption)) {
+        return null;
+      }
+      const grantOption = yield* environmentGrantsOption.value
+        .getActiveByGranteeUserId(subjectUserId)
+        .pipe(Effect.orElseSucceed(() => Option.none<EnvironmentGrantRecord>()));
+      if (Option.isNone(grantOption) || grantOption.value.revokedAt !== null) {
+        return null;
+      }
+      const grant = grantOption.value;
+      if (grant.expiresAt !== null) {
+        const expiryMs = Date.parse(grant.expiresAt);
+        if (!Number.isNaN(expiryMs) && expiryMs <= now.epochMilliseconds) {
+          return null;
+        }
+      }
+      return { kind: "grantee" as const, grant };
+    },
+  );
+
+  const syncEnvironmentGrant = Effect.fn("environment.cloud.syncEnvironmentGrant")(
+    function* (grant: EnvironmentGrantRecord) {
+      const [relayUrlBytes, credBytes] = yield* Effect.all([
+        secrets.get(RELAY_URL_SECRET),
+        secrets.get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
+      ]);
+      if (Option.isNone(relayUrlBytes) || Option.isNone(credBytes)) {
+        return false;
+      }
+      const configuredRelayUrl = normalizeSecureRelayUrl(bytesToString(relayUrlBytes.value));
+      if (!configuredRelayUrl) return false;
+      const environmentId = yield* environment.getEnvironmentId;
+      const scopeSummary = `${grant.preset} · ${grant.scopes.length} permissions`;
+      return yield* HttpClientRequest.post(
+        `${configuredRelayUrl}/v1/environments/${encodeURIComponent(environmentId)}/grants`,
+      ).pipe(
+        HttpClientRequest.bearerToken(bytesToString(credBytes.value)),
+        HttpClientRequest.bodyJson({
+          grantId: grant.grantId,
+          granteeUserId: grant.granteeUserId,
+          role: grant.preset,
+          scopeSummary,
+          expiresAt: grant.expiresAt,
+        }),
+        Effect.flatMap(httpClient.execute),
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.map((response) => response.status >= 200 && response.status < 300),
+        Effect.timeout("8 seconds"),
+        Effect.orElseSucceed(() => false),
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  const revokeEnvironmentGrant = Effect.fn("environment.cloud.revokeEnvironmentGrant")(
+    function* (grantId: string) {
+      const [relayUrlBytes, credBytes] = yield* Effect.all([
+        secrets.get(RELAY_URL_SECRET),
+        secrets.get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
+      ]);
+      if (Option.isNone(relayUrlBytes) || Option.isNone(credBytes)) {
+        return false;
+      }
+      const configuredRelayUrl = normalizeSecureRelayUrl(bytesToString(relayUrlBytes.value));
+      if (!configuredRelayUrl) return false;
+      const environmentId = yield* environment.getEnvironmentId;
+      return yield* HttpClientRequest.delete(
+        `${configuredRelayUrl}/v1/environments/${encodeURIComponent(environmentId)}/grants/${encodeURIComponent(grantId)}`,
+      ).pipe(
+        HttpClientRequest.bearerToken(bytesToString(credBytes.value)),
+        httpClient.execute,
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.map((response) => response.status >= 200 && response.status < 300),
+        Effect.timeout("8 seconds"),
+        Effect.orElseSucceed(() => false),
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const answerHealthRequest = Effect.fn("environment.cloud.health")(
     function* (request: RelayCloudEnvironmentHealthRequest) {
       const cloudMintPublicKey = yield* secrets
@@ -1518,10 +1615,13 @@ const make = Effect.gen(function* () {
         issuer: normalizeRelayIssuer(relayIssuer),
         audience: `t3-env:${environmentId}`,
       }).pipe(Effect.provideService(Signature.Signature, signature), Effect.option);
+      const authorizedSubject = Option.isSome(proofOption)
+        ? yield* resolveAuthorizedSubject(proofOption.value.sub, linkedCloudUserId, now)
+        : null;
       if (
         Option.isNone(proofOption) ||
         proofOption.value.environmentId !== environmentId ||
-        proofOption.value.sub !== linkedCloudUserId ||
+        authorizedSubject === null ||
         !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
         !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:status" })
       ) {
@@ -1620,10 +1720,13 @@ const make = Effect.gen(function* () {
         issuer: normalizeRelayIssuer(relayIssuer),
         audience: `t3-env:${environmentId}`,
       }).pipe(Effect.provideService(Signature.Signature, signature), Effect.option);
+      const authorizedSubject = Option.isSome(proofOption)
+        ? yield* resolveAuthorizedSubject(proofOption.value.sub, linkedCloudUserId, now)
+        : null;
       if (
         Option.isNone(proofOption) ||
         proofOption.value.environmentId !== environmentId ||
-        proofOption.value.sub !== linkedCloudUserId ||
+        authorizedSubject === null ||
         proofOption.value.cnf.jkt !== proofOption.value.clientProofKeyThumbprint ||
         !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
         !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:connect" })
@@ -1646,10 +1749,33 @@ const make = Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.catch(internalError("issue-credential")),
       );
-      const issued = yield* environmentAuth.issueConnectCredential({
-        proofKeyThumbprint: proof.clientProofKeyThumbprint,
-        requireApproval: settings.requireConnectDeviceApproval,
-      });
+      const issued =
+        authorizedSubject.kind === "owner"
+          ? yield* environmentAuth.issueConnectCredential({
+              proofKeyThumbprint: proof.clientProofKeyThumbprint,
+              requireApproval: settings.requireConnectDeviceApproval,
+            })
+          : yield* environmentAuth.issueConnectCredential({
+              proofKeyThumbprint: proof.clientProofKeyThumbprint,
+              requireApproval: settings.requireConnectDeviceApproval,
+              scopes: authorizedSubject.grant.scopes,
+              subject: AuthEnvironmentGrants.portalGrantSubject(authorizedSubject.grant.grantId),
+              label: `${authorizedSubject.grant.granteeDisplayName} (Portal Connect)`,
+            });
+      if (authorizedSubject.kind === "grantee" && Option.isSome(auditLogOption)) {
+        yield* auditLogOption.value
+          .append({
+            occurredAt: DateTime.formatIso(now),
+            actorUserId: authorizedSubject.grant.granteeUserId,
+            actorDisplayName: authorizedSubject.grant.granteeDisplayName,
+            sessionId: null,
+            action: "session.connect",
+            targetType: "environment",
+            targetId: environmentId,
+            summary: `Connected as ${authorizedSubject.grant.granteeDisplayName} (${authorizedSubject.grant.preset})`,
+          })
+          .pipe(Effect.ignore);
+      }
       const responsePayload = {
         iss: `t3-env:${environmentId}`,
         aud: normalizeRelayIssuer(relayIssuer),
@@ -1714,6 +1840,8 @@ const make = Effect.gen(function* () {
       recoverManagedTunnel: notStarted,
       startManagedTunnelIfOriginConfirmed: notStarted,
       releaseManagedTunnelOnShutdown,
+      syncEnvironmentGrant: notStarted,
+      revokeEnvironmentGrant: notStarted,
     });
   }
 
@@ -1731,6 +1859,8 @@ const make = Effect.gen(function* () {
     recoverManagedTunnel,
     startManagedTunnelIfOriginConfirmed,
     releaseManagedTunnelOnShutdown,
+    syncEnvironmentGrant,
+    revokeEnvironmentGrant,
   });
 });
 

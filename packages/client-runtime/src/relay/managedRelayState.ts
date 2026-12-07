@@ -50,7 +50,13 @@ export interface ManagedRelaySnapshotState<A> {
 }
 
 export interface ManagedRelayQueryEvent {
-  readonly operation: "environments" | "devices" | "t3chat-link";
+  readonly operation:
+    | "environments"
+    | "environments-catalog"
+    | "devices"
+    | "t3chat-link"
+    | "people"
+    | "account-preferences";
   readonly stage: "clerk-token" | "relay-request";
   readonly phase: "start" | "success" | "failure";
   readonly accountId: string;
@@ -207,12 +213,15 @@ const SIGN_IN_BEFORE = {
   deregister: msg("Sign in to T3 Connect before deregistering an environment."),
   "link-t3chat": msg("Sign in to T3 Connect before linking T3 Chat."),
   "unlink-t3chat": msg("Sign in to T3 Connect before unlinking T3 Chat."),
+  "lookup-person": msg("Sign in to Portal before looking up people."),
+  "update-preferences": msg("Sign in to Portal before updating account preferences."),
+  "respond-grant": msg("Sign in to Portal before responding to a shared environment invite."),
 };
 
 function requireSessionClerkToken(
   registry: AtomRegistry.AtomRegistry,
   accountId: string,
-  action: "deregister" | "link-t3chat" | "unlink-t3chat",
+  action: keyof typeof SIGN_IN_BEFORE,
 ): Effect.Effect<string, ManagedRelaySessionError> {
   const session = registry.get(managedRelaySessionAtom);
   if (!session || session.accountId !== accountId) {
@@ -248,6 +257,69 @@ export const unlinkManagedRelayT3Chat = Effect.fn("clientRuntime.managedRelaySes
     yield* relay.unlinkT3Chat({ clerkToken });
   },
 );
+
+export const lookupManagedRelayPersonByEmail = Effect.fn(
+  "clientRuntime.managedRelaySession.lookupPersonByEmail",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: { readonly accountId: string; readonly email: string },
+) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "lookup-person");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  if (!relay.lookupPersonByEmail) {
+    return { person: null };
+  }
+  return yield* relay.lookupPersonByEmail({ clerkToken, email: input.email });
+});
+
+export const updateManagedRelayAccountPreferences = Effect.fn(
+  "clientRuntime.managedRelaySession.updateAccountPreferences",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: { readonly accountId: string; readonly autoAcceptShares: boolean },
+) {
+  const clerkToken = yield* requireSessionClerkToken(
+    registry,
+    input.accountId,
+    "update-preferences",
+  );
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  if (!relay.updateAccountPreferences) {
+    return { autoAcceptShares: input.autoAcceptShares };
+  }
+  return yield* relay.updateAccountPreferences({
+    clerkToken,
+    autoAcceptShares: input.autoAcceptShares,
+  });
+});
+
+export const acceptManagedRelayEnvironmentGrant = Effect.fn(
+  "clientRuntime.managedRelaySession.acceptEnvironmentGrant",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: { readonly accountId: string; readonly grantId: string },
+) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "respond-grant");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  if (!relay.acceptEnvironmentGrant) {
+    return { grantId: input.grantId, status: "accepted" as const };
+  }
+  return yield* relay.acceptEnvironmentGrant({ clerkToken, grantId: input.grantId });
+});
+
+export const declineManagedRelayEnvironmentGrant = Effect.fn(
+  "clientRuntime.managedRelaySession.declineEnvironmentGrant",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: { readonly accountId: string; readonly grantId: string },
+) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "respond-grant");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  if (!relay.declineEnvironmentGrant) {
+    return { grantId: input.grantId, status: "declined" as const };
+  }
+  return yield* relay.declineEnvironmentGrant({ clerkToken, grantId: input.grantId });
+});
 
 function requireClerkToken(
   get: Atom.AtomContext,
@@ -410,18 +482,109 @@ export function createManagedRelayQueryManager(
       ),
   );
 
+  const environmentsCatalogAtom = Atom.family((accountId: string) =>
+    runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "environments-catalog" as const, accountId };
+          const clerkToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          return yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.listEnvironmentsWithShares
+              ? relay.listEnvironmentsWithShares({ clerkToken })
+              : relay.listEnvironments({ clerkToken }).pipe(
+                  Effect.map((environments) => ({
+                    environments,
+                    shared: [],
+                    pendingInvites: [],
+                  })),
+                ),
+          );
+        }).pipe(logListingFailure("environment catalog")),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(idleTtl),
+        Atom.withLabel(`managed-relay:environments-catalog:${accountId}`),
+      ),
+  );
+
+  const peopleAtom = Atom.family((accountId: string) =>
+    runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "people" as const, accountId };
+          const clerkToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          return yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.listPeople
+              ? relay.listPeople({ clerkToken })
+              : Effect.succeed({ circles: [], people: [] }),
+          );
+        }).pipe(logListingFailure("people")),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(idleTtl),
+        Atom.withLabel(`managed-relay:people:${accountId}`),
+      ),
+  );
+
+  const accountPreferencesAtom = Atom.family((accountId: string) =>
+    runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "account-preferences" as const, accountId };
+          const clerkToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          return yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.getAccountPreferences
+              ? relay.getAccountPreferences({ clerkToken })
+              : Effect.succeed({ autoAcceptShares: true }),
+          );
+        }).pipe(logListingFailure("account preferences")),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(idleTtl),
+        Atom.withLabel(`managed-relay:account-preferences:${accountId}`),
+      ),
+  );
+
   return {
     environmentsAtom,
+    environmentsCatalogAtom,
     devicesAtom,
     t3ChatLinkAtom,
+    peopleAtom,
+    accountPreferencesAtom,
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));
+      registry.refresh(environmentsCatalogAtom(accountId));
     },
     refreshDevices(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(devicesAtom(accountId));
     },
     refreshT3ChatLink(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(t3ChatLinkAtom(accountId));
+    },
+    refreshPeople(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+      registry.refresh(peopleAtom(accountId));
+    },
+    refreshAccountPreferences(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+      registry.refresh(accountPreferencesAtom(accountId));
     },
   };
 }

@@ -32,6 +32,11 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
+import {
+  acceptManagedRelayEnvironmentGrantCommand,
+  declineManagedRelayEnvironmentGrantCommand,
+  useManagedRelayEnvironmentsCatalog,
+} from "~/cloud/managedRelayState";
 import { cn } from "~/lib/utils";
 import { relayEnvironmentDiscovery } from "~/state/relay";
 import { useRelayEnvironmentDiscovery, useRetainedRelayEnvironments } from "~/state/environments";
@@ -39,6 +44,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "../settings/itemRows";
+import { Badge } from "../ui/badge";
 import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -106,6 +112,14 @@ export function CloudEnvironmentConnectRows({
   const m = useMessages();
   const environmentsState = useRelayEnvironmentDiscovery();
   const retainedEnvironments = useRetainedRelayEnvironments();
+  const relayCatalog = useManagedRelayEnvironmentsCatalog();
+  const acceptInvite = useAtomCommand(acceptManagedRelayEnvironmentGrantCommand, {
+    reportFailure: false,
+  });
+  const declineInvite = useAtomCommand(declineManagedRelayEnvironmentGrantCommand, {
+    reportFailure: false,
+  });
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
   // A single row is a machine the user picked: it stays through a refresh, as it does on the map.
   const discovered = only === undefined ? environmentsState.environments : retainedEnvironments;
   const registerEnvironment = useAtomCommand(environmentCatalog.register, {
@@ -298,17 +312,49 @@ export function CloudEnvironmentConnectRows({
 
   const standalone = showSavedEnvironments || savedEnvironments.length === desktopLocalIds.size;
 
+  const pendingInvites = only === undefined && !selection ? environmentsState.pendingInvites : [];
+
+  const handleRespondInvite = async (grantId: string, action: "accept" | "decline") => {
+    if (!relayCatalog.accountId) return;
+    setRespondingInviteId(grantId);
+    const result =
+      action === "accept"
+        ? await acceptInvite({ accountId: relayCatalog.accountId, grantId })
+        : await declineInvite({ accountId: relayCatalog.accountId, grantId });
+    setRespondingInviteId(null);
+    if (result._tag === "Success") {
+      relayCatalog.refresh();
+      void refreshRelayEnvironments();
+      toastManager.add({
+        type: "success",
+        title: action === "accept" ? gt`Shared machine accepted` : gt`Invite declined`,
+      });
+      return;
+    }
+    if (!isAtomCommandInterrupted(result)) {
+      const message =
+        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+        gt`Could not respond to that invite.`;
+      toastManager.add({
+        type: "error",
+        title: gt`Action failed`,
+        description: message,
+      });
+    }
+  };
+
   if (
     !refreshWhileEmpty &&
     standalone &&
     visibleEnvironments.length === 0 &&
+    pendingInvites.length === 0 &&
     environmentsState.refreshing &&
     environmentsState.environments.size === 0
   ) {
     return <RemoteEnvironmentRowsSkeleton />;
   }
 
-  if (standalone && visibleEnvironments.length === 0) {
+  if (standalone && visibleEnvironments.length === 0 && pendingInvites.length === 0) {
     const discoveryProblem = environmentsState.offline
       ? gt`You appear to be offline.`
       : thrownErrorMessage(Option.getOrNull(environmentsState.error), m);
@@ -333,204 +379,273 @@ export function CloudEnvironmentConnectRows({
     return empty;
   }
 
-  return visibleEnvironments.map(({ environment, availability, error, status }) => {
-    const savedEnvironment = savedById.get(environment.environmentId);
-    const compatibilityError = discoveredCompatibilityError(status);
-    const unsupported =
-      compatibilityError !== null || savedEnvironment?.connection.phase === "unsupported";
-    const unsupportedDetail =
-      thrownErrorMessage(compatibilityError, m) ??
-      (savedEnvironment ? connectionErrorText(savedEnvironment.connection, m) : null);
-    const savedConnection = unsupported
-      ? presentSavedCloudEnvironmentConnection(
-          {
-            phase: "unsupported",
-            error: unsupportedDetail,
-            traceId: null,
-          },
-          m,
-        )
-      : savedEnvironment
-        ? presentSavedCloudEnvironmentConnection(savedEnvironment.connection, m)
-        : null;
-    const relayStatus = status === undefined ? null : Option.getOrNull(status);
-    const descriptor = relayStatus?.descriptor;
-    const offlineReason =
-      availability === "offline" && relayStatus !== null
-        ? relayOfflineReasonMessage(relayStatus, m)
-        : null;
-    const machineKind = resolveEnvironmentMachineKind(
-      savedEnvironment?.serverConfig ??
-        (descriptor === undefined ? null : { environment: descriptor }),
-    );
-    const dotClassName = savedConnection
-      ? savedConnection.tone === "connected"
-        ? "bg-success"
-        : savedConnection.tone === "connecting"
-          ? "bg-warning"
-          : savedConnection.tone === "error"
-            ? "bg-destructive"
-            : "bg-muted-foreground/35"
-      : availability === "online"
-        ? "bg-success"
-        : availability === "error"
-          ? "bg-destructive"
-          : availability === "checking"
-            ? "bg-warning"
-            : "bg-muted-foreground/35";
-    const notAdded = savedWithoutRelay.has(environment.environmentId)
-      ? gt`Saved without T3 Connect`
-      : gt`Not added`;
-    const statusText =
-      unsupported && !savedEnvironment
-        ? `Portal Connect · ${notAdded} · ${gt`Client not supported`}`
-        : offlineReason !== null
-          ? offlineReason
-          : savedConnection
-            ? savedConnection.statusText
-            : availability === "online"
-              ? `Portal Connect · ${notAdded} · ${gt`Relay online`}`
-              : availability === "offline"
-                ? `Portal Connect · ${notAdded} · ${gt`Relay offline`}`
-                : availability === "checking"
-                  ? `Portal Connect · ${notAdded} · ${gt`Checking relay status…`}`
-                  : (errorDisplayMessage(Option.getOrNull(error), m) ??
-                    `Portal Connect · ${notAdded} · ${gt`Relay status unavailable`}`);
-    if (selection) {
-      return (
-        <label
-          key={environment.environmentId}
-          className="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 has-disabled:cursor-default"
-        >
-          <Checkbox
-            checked={!unsupported && selection.selectedIds.has(environment.environmentId)}
-            disabled={unsupported || connectingEnvironmentIds.has(environment.environmentId)}
-            onCheckedChange={async (checked) => {
-              if (unsupported) return;
-              selection.onChange(environment.environmentId, checked);
-              if (checked && !savedEnvironment) {
-                const connected = await connectEnvironment(environment);
-                if (!connected) selection.onChange(environment.environmentId, false);
-              }
-            }}
-          />
-          <EnvironmentMachineIcon
-            aria-hidden
-            kind={machineKind}
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{environment.label}</span>
-            {unsupportedDetail !== null ? (
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                {unsupportedDetail}
-              </span>
-            ) : null}
-          </span>
-          <Tooltip>
-            <TooltipTrigger
-              render={<span tabIndex={0} />}
-              className={cn(
-                "max-w-[45%] shrink-0 truncate text-xs",
-                savedConnection?.tone === "error" ? "text-destructive" : "text-muted-foreground",
-              )}
-            >
-              {connectingEnvironmentIds.has(environment.environmentId)
-                ? gt`Connecting…`
-                : (savedConnection?.buttonLabel ??
-                  (availability === "online"
-                    ? gt`Available`
-                    : availability === "offline"
-                      ? gt`Offline`
-                      : availability === "error"
-                        ? gt`Unavailable`
-                        : gt`Checking…`))}
-            </TooltipTrigger>
-            <TooltipPopup>{unsupportedDetail ?? statusText}</TooltipPopup>
-          </Tooltip>
-        </label>
-      );
-    }
-    return (
-      <div key={environment.environmentId} className={ITEM_ROW_CLASSNAME}>
-        <div className={ITEM_ROW_INNER_CLASSNAME}>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <ConnectionStatusDot
-                dotClassName={dotClassName}
-                pingClassName={
-                  savedConnection?.tone === "connecting" ||
-                  (savedConnection === null && availability === "checking")
-                    ? "bg-warning/60 duration-2000"
-                    : null
-                }
-                tooltipText={
-                  unsupportedDetail !== null
-                    ? unsupportedDetail
-                    : offlineReason !== null
-                      ? offlineReason
-                      : savedConnection
-                        ? savedConnection.statusText
-                        : availability === "online"
-                          ? gt`Relay online`
-                          : availability === "offline"
-                            ? gt`Relay offline`
-                            : availability === "checking"
-                              ? gt`Checking relay status`
-                              : (errorDisplayMessage(Option.getOrNull(error), m) ??
-                                gt`Relay status unavailable`)
-                }
-              />
-              <EnvironmentMachineIcon
-                aria-hidden
-                kind={machineKind}
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-              <p className="truncate text-sm font-medium">{environment.label}</p>
-            </div>
-            <p
-              className={cn(
-                "mt-1 truncate text-xs",
-                savedConnection?.tone === "error" ||
-                  (savedConnection?.tone === "connecting" &&
-                    savedEnvironment?.connection.error &&
-                    !savedEnvironment.connection.awaitingApproval) ||
-                  (savedConnection === null && availability === "error")
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-              )}
-            >
-              {statusText}
-            </p>
+  const sharedRoleLabel = (role: string): string => {
+    if (role === "viewer") return gt`Viewer`;
+    if (role === "collaborator") return gt`Collaborator`;
+    if (role === "co-owner") return gt`Co-owner`;
+    return gt`Custom`;
+  };
+
+  const inviteRows = pendingInvites.map((invite) => (
+    <div key={`invite:${invite.grantId}`} className={ITEM_ROW_CLASSNAME}>
+      <div className={ITEM_ROW_INNER_CLASSNAME}>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge size="sm" variant="info">
+              <T>Invite</T>
+            </Badge>
+            <p className="truncate text-sm font-medium">{invite.label}</p>
+            <Badge size="sm" variant="secondary">
+              {sharedRoleLabel(invite.role)}
+            </Badge>
           </div>
-          {unsupported && !savedEnvironment ? (
-            <SharedTooltipTrigger
-              render={<span className="inline-flex" tabIndex={0} />}
-              label={unsupportedDetail ?? gt`Client not supported`}
-            >
-              <Button size="sm" disabled>
-                <T context="verb, adds an environment">Add</T>
-              </Button>
-            </SharedTooltipTrigger>
-          ) : savedConnection ? (
-            <Button size="sm" variant="outline" disabled>
-              {savedConnection.buttonLabel}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              disabled={connectingEnvironmentIds.size > 0}
-              onClick={() => void connectEnvironment(environment)}
-            >
-              {connectingEnvironmentIds.has(environment.environmentId)
-                ? gt`Adding…`
-                : savedWithoutRelay.has(environment.environmentId)
-                  ? gt`Add route`
-                  : gt({ context: "verb, adds an environment" })`Add`}
-            </Button>
-          )}
+          <p className="mt-1 truncate text-xs text-muted-foreground">
+            {gt`Shared by ${{ owner: invite.ownerDisplayName }}`}
+            {invite.scopeSummary ? ` · ${invite.scopeSummary}` : ""}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={respondingInviteId === invite.grantId}
+            onClick={() => void handleRespondInvite(invite.grantId, "decline")}
+          >
+            <T>Decline</T>
+          </Button>
+          <Button
+            size="sm"
+            disabled={respondingInviteId === invite.grantId}
+            onClick={() => void handleRespondInvite(invite.grantId, "accept")}
+          >
+            <T>Accept</T>
+          </Button>
         </div>
       </div>
-    );
-  });
+    </div>
+  ));
+
+  const environmentRows = visibleEnvironments.map(
+    ({ environment, availability, error, status }) => {
+      const sharedMeta = environmentsState.sharedMetadata.get(environment.environmentId);
+      const savedEnvironment = savedById.get(environment.environmentId);
+      const compatibilityError = discoveredCompatibilityError(status);
+      const unsupported =
+        compatibilityError !== null || savedEnvironment?.connection.phase === "unsupported";
+      const unsupportedDetail =
+        thrownErrorMessage(compatibilityError, m) ??
+        (savedEnvironment ? connectionErrorText(savedEnvironment.connection, m) : null);
+      const savedConnection = unsupported
+        ? presentSavedCloudEnvironmentConnection(
+            {
+              phase: "unsupported",
+              error: unsupportedDetail,
+              traceId: null,
+            },
+            m,
+          )
+        : savedEnvironment
+          ? presentSavedCloudEnvironmentConnection(savedEnvironment.connection, m)
+          : null;
+      const relayStatus = status === undefined ? null : Option.getOrNull(status);
+      const descriptor = relayStatus?.descriptor;
+      const offlineReason =
+        availability === "offline" && relayStatus !== null
+          ? relayOfflineReasonMessage(relayStatus, m)
+          : null;
+      const machineKind = resolveEnvironmentMachineKind(
+        savedEnvironment?.serverConfig ??
+          (descriptor === undefined ? null : { environment: descriptor }),
+      );
+      const dotClassName = savedConnection
+        ? savedConnection.tone === "connected"
+          ? "bg-success"
+          : savedConnection.tone === "connecting"
+            ? "bg-warning"
+            : savedConnection.tone === "error"
+              ? "bg-destructive"
+              : "bg-muted-foreground/35"
+        : availability === "online"
+          ? "bg-success"
+          : availability === "error"
+            ? "bg-destructive"
+            : availability === "checking"
+              ? "bg-warning"
+              : "bg-muted-foreground/35";
+      const notAdded = savedWithoutRelay.has(environment.environmentId)
+        ? gt`Saved without T3 Connect`
+        : gt`Not added`;
+      const statusText =
+        unsupported && !savedEnvironment
+          ? `Portal Connect · ${notAdded} · ${gt`Client not supported`}`
+          : offlineReason !== null
+            ? offlineReason
+            : savedConnection
+              ? savedConnection.statusText
+              : availability === "online"
+                ? `Portal Connect · ${notAdded} · ${gt`Relay online`}`
+                : availability === "offline"
+                  ? `Portal Connect · ${notAdded} · ${gt`Relay offline`}`
+                  : availability === "checking"
+                    ? `Portal Connect · ${notAdded} · ${gt`Checking relay status…`}`
+                    : (errorDisplayMessage(Option.getOrNull(error), m) ??
+                      `Portal Connect · ${notAdded} · ${gt`Relay status unavailable`}`);
+      if (selection) {
+        return (
+          <label
+            key={environment.environmentId}
+            className="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 has-disabled:cursor-default"
+          >
+            <Checkbox
+              checked={!unsupported && selection.selectedIds.has(environment.environmentId)}
+              disabled={unsupported || connectingEnvironmentIds.has(environment.environmentId)}
+              onCheckedChange={async (checked) => {
+                if (unsupported) return;
+                selection.onChange(environment.environmentId, checked);
+                if (checked && !savedEnvironment) {
+                  const connected = await connectEnvironment(environment);
+                  if (!connected) selection.onChange(environment.environmentId, false);
+                }
+              }}
+            />
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={machineKind}
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">{environment.label}</span>
+              {unsupportedDetail !== null ? (
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  {unsupportedDetail}
+                </span>
+              ) : null}
+            </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={<span tabIndex={0} />}
+                className={cn(
+                  "max-w-[45%] shrink-0 truncate text-xs",
+                  savedConnection?.tone === "error" ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {connectingEnvironmentIds.has(environment.environmentId)
+                  ? gt`Connecting…`
+                  : (savedConnection?.buttonLabel ??
+                    (availability === "online"
+                      ? gt`Available`
+                      : availability === "offline"
+                        ? gt`Offline`
+                        : availability === "error"
+                          ? gt`Unavailable`
+                          : gt`Checking…`))}
+              </TooltipTrigger>
+              <TooltipPopup>{unsupportedDetail ?? statusText}</TooltipPopup>
+            </Tooltip>
+          </label>
+        );
+      }
+      return (
+        <div key={environment.environmentId} className={ITEM_ROW_CLASSNAME}>
+          <div className={ITEM_ROW_INNER_CLASSNAME}>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <ConnectionStatusDot
+                  dotClassName={dotClassName}
+                  pingClassName={
+                    savedConnection?.tone === "connecting" ||
+                    (savedConnection === null && availability === "checking")
+                      ? "bg-warning/60 duration-2000"
+                      : null
+                  }
+                  tooltipText={
+                    unsupportedDetail !== null
+                      ? unsupportedDetail
+                      : offlineReason !== null
+                        ? offlineReason
+                        : savedConnection
+                          ? savedConnection.statusText
+                          : availability === "online"
+                            ? gt`Relay online`
+                            : availability === "offline"
+                              ? gt`Relay offline`
+                              : availability === "checking"
+                                ? gt`Checking relay status`
+                                : (errorDisplayMessage(Option.getOrNull(error), m) ??
+                                  gt`Relay status unavailable`)
+                  }
+                />
+                <EnvironmentMachineIcon
+                  aria-hidden
+                  kind={machineKind}
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                <p className="truncate text-sm font-medium">{environment.label}</p>
+                {sharedMeta ? (
+                  <>
+                    <Badge size="sm" variant="info">
+                      {gt`Shared by ${{ owner: sharedMeta.ownerDisplayName }}`}
+                    </Badge>
+                    <Badge size="sm" variant="secondary">
+                      {sharedRoleLabel(sharedMeta.role)}
+                    </Badge>
+                  </>
+                ) : null}
+              </div>
+              <p
+                className={cn(
+                  "mt-1 truncate text-xs",
+                  savedConnection?.tone === "error" ||
+                    (savedConnection?.tone === "connecting" &&
+                      savedEnvironment?.connection.error &&
+                      !savedEnvironment.connection.awaitingApproval) ||
+                    (savedConnection === null && availability === "error")
+                    ? "text-destructive"
+                    : "text-muted-foreground",
+                )}
+              >
+                {statusText}
+              </p>
+            </div>
+            {unsupported && !savedEnvironment ? (
+              <SharedTooltipTrigger
+                render={<span className="inline-flex" tabIndex={0} />}
+                label={unsupportedDetail ?? gt`Client not supported`}
+              >
+                <Button size="sm" disabled>
+                  <T context="verb, adds an environment">Add</T>
+                </Button>
+              </SharedTooltipTrigger>
+            ) : savedConnection ? (
+              <Button size="sm" variant="outline" disabled>
+                {savedConnection.buttonLabel}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                disabled={connectingEnvironmentIds.size > 0}
+                onClick={() => void connectEnvironment(environment)}
+              >
+                {connectingEnvironmentIds.has(environment.environmentId)
+                  ? gt`Adding…`
+                  : savedWithoutRelay.has(environment.environmentId)
+                    ? gt`Add route`
+                    : gt({ context: "verb, adds an environment" })`Add`}
+              </Button>
+            )}
+          </div>
+        </div>
+      );
+    },
+  );
+
+  if (inviteRows.length === 0) {
+    return environmentRows;
+  }
+  return (
+    <>
+      {inviteRows}
+      {environmentRows}
+    </>
+  );
 }

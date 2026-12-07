@@ -388,12 +388,21 @@ export const AuthConnectDevice = Schema.Struct({
 });
 export type AuthConnectDevice = typeof AuthConnectDevice.Type;
 
+export const AuthSessionActor = Schema.Struct({
+  userId: TrimmedNonEmptyString,
+  displayName: TrimmedNonEmptyString,
+  email: Schema.optionalKey(TrimmedNonEmptyString),
+  grantId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type AuthSessionActor = typeof AuthSessionActor.Type;
+
 export const AuthClientSession = Schema.Struct({
   sessionId: AuthSessionId,
   subject: TrimmedNonEmptyString,
   ...authScopeResponseFields,
   method: ServerAuthSessionMethod,
   client: AuthClientMetadata,
+  actor: Schema.optionalKey(AuthSessionActor),
   issuedAt: Schema.DateTimeUtc,
   expiresAt: Schema.DateTimeUtc,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -705,3 +714,127 @@ export class AuthMcpTokenError extends Schema.Error<AuthMcpTokenError>("AuthMcpT
     return this.error_description;
   }
 }
+
+export const EnvironmentGrantPreset = Schema.Literals([
+  "viewer",
+  "collaborator",
+  "co-owner",
+  "custom",
+]);
+export type EnvironmentGrantPreset = typeof EnvironmentGrantPreset.Type;
+
+export const ENVIRONMENT_GRANT_PRESET_SCOPES: Readonly<
+  Record<Exclude<EnvironmentGrantPreset, "custom">, ReadonlyArray<AuthGrantScope>>
+> = {
+  viewer: [
+    AuthOrchestrationReadScope,
+    AuthFilesystemReadScope,
+    AuthTerminalReadScope,
+    AuthDiagnosticsReadScope,
+  ],
+  collaborator: [
+    AuthOrchestrationReadScope,
+    AuthOrchestrationOperateScope,
+    AuthFilesystemReadScope,
+    AuthFilesystemWriteScope,
+    AuthTerminalReadScope,
+    AuthTerminalOperateScope,
+    AuthSourceControlWriteScope,
+    AuthPreviewOperateScope,
+    AuthDiagnosticsReadScope,
+  ],
+  "co-owner": [...AuthStandardClientScopes],
+};
+
+export const ENVIRONMENT_GRANT_PRESET_RUNTIME_CEILINGS: Readonly<
+  Record<Exclude<EnvironmentGrantPreset, "custom">, RuntimeMode>
+> = {
+  viewer: "approval-required",
+  collaborator: "approval-required",
+  "co-owner": "full-access",
+};
+
+export const EnvironmentGrantRecord = Schema.Struct({
+  grantId: TrimmedNonEmptyString,
+  granteeUserId: TrimmedNonEmptyString,
+  granteeEmail: Schema.NullOr(TrimmedNonEmptyString),
+  granteeDisplayName: TrimmedNonEmptyString,
+  granteeAvatarUrl: Schema.NullOr(TrimmedNonEmptyString),
+  preset: EnvironmentGrantPreset,
+  scopes: AuthGrantScopes,
+  runtimeModeCeiling: Schema.NullOr(RuntimeMode),
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+  revokedAt: Schema.NullOr(TrimmedNonEmptyString),
+  createdAt: TrimmedNonEmptyString,
+  updatedAt: TrimmedNonEmptyString,
+});
+export type EnvironmentGrantRecord = typeof EnvironmentGrantRecord.Type;
+
+export const EnvironmentGrantListResult = Schema.Struct({
+  grants: Schema.Array(EnvironmentGrantRecord),
+});
+export type EnvironmentGrantListResult = typeof EnvironmentGrantListResult.Type;
+
+export const EnvironmentGrantUpsertInput = Schema.Struct({
+  grantId: Schema.optionalKey(TrimmedNonEmptyString),
+  granteeUserId: TrimmedNonEmptyString,
+  granteeEmail: Schema.NullOr(TrimmedNonEmptyString),
+  granteeDisplayName: TrimmedNonEmptyString,
+  granteeAvatarUrl: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  preset: EnvironmentGrantPreset,
+  scopes: AuthGrantScopes,
+  runtimeModeCeiling: Schema.NullOr(RuntimeMode),
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type EnvironmentGrantUpsertInput = typeof EnvironmentGrantUpsertInput.Type;
+
+export const EnvironmentGrantUpsertResult = Schema.Struct({
+  grant: EnvironmentGrantRecord,
+  relaySynced: Schema.Boolean,
+});
+export type EnvironmentGrantUpsertResult = typeof EnvironmentGrantUpsertResult.Type;
+
+export const EnvironmentGrantRevokeInput = Schema.Struct({
+  grantId: TrimmedNonEmptyString,
+});
+export type EnvironmentGrantRevokeInput = typeof EnvironmentGrantRevokeInput.Type;
+
+export const EnvironmentGrantRevokeResult = Schema.Struct({
+  revoked: Schema.Boolean,
+  revokedSessions: Schema.Number,
+  relaySynced: Schema.Boolean,
+});
+export type EnvironmentGrantRevokeResult = typeof EnvironmentGrantRevokeResult.Type;
+
+export const EnvironmentAuditLogEntry = Schema.Struct({
+  id: Schema.Int,
+  occurredAt: TrimmedNonEmptyString,
+  actorUserId: TrimmedNonEmptyString,
+  actorDisplayName: TrimmedNonEmptyString,
+  sessionId: Schema.NullOr(TrimmedNonEmptyString),
+  action: TrimmedNonEmptyString,
+  targetType: Schema.NullOr(TrimmedNonEmptyString),
+  targetId: Schema.NullOr(TrimmedNonEmptyString),
+  summary: Schema.String,
+});
+export type EnvironmentAuditLogEntry = typeof EnvironmentAuditLogEntry.Type;
+
+export const EnvironmentAuditLogListInput = Schema.Struct({
+  actorUserId: Schema.optionalKey(TrimmedNonEmptyString),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  beforeId: Schema.optionalKey(Schema.Int),
+});
+export type EnvironmentAuditLogListInput = typeof EnvironmentAuditLogListInput.Type;
+
+export const EnvironmentAuditLogListResult = Schema.Struct({
+  entries: Schema.Array(EnvironmentAuditLogEntry),
+  hasMore: Schema.Boolean,
+});
+export type EnvironmentAuditLogListResult = typeof EnvironmentAuditLogListResult.Type;
+
+export class EnvironmentGrantError extends Schema.TaggedError<EnvironmentGrantError>()(
+  "EnvironmentGrantError",
+  {
+    message: Schema.String,
+  },
+) {}

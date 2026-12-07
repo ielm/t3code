@@ -15,11 +15,22 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { useManagedRelayEnvironments } from "../cloud/managedRelayState";
+import {
+  acceptManagedRelayEnvironmentGrantCommand,
+  declineManagedRelayEnvironmentGrantCommand,
+  updateManagedRelayAccountPreferencesCommand,
+  useManagedRelayAccountPreferences,
+  useManagedRelayEnvironments,
+  useManagedRelayEnvironmentsCatalog,
+  useManagedRelayPeople,
+} from "../cloud/managedRelayState";
 import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
+import { relayEnvironmentDiscovery } from "../../state/relay";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 
 const USER_PROFILE_CUSTOM_PAGES = [
   {
@@ -52,6 +63,22 @@ function ConfiguredSettingsAuthRouteScreen() {
   const { user } = useUser();
   const navigation = useNavigation();
   const managedEnvironments = useManagedRelayEnvironments();
+  const relayCatalog = useManagedRelayEnvironmentsCatalog();
+  const peopleQuery = useManagedRelayPeople();
+  const preferencesQuery = useManagedRelayAccountPreferences();
+  const updatePreferences = useAtomCommand(updateManagedRelayAccountPreferencesCommand, {
+    reportFailure: false,
+  });
+  const acceptInvite = useAtomCommand(acceptManagedRelayEnvironmentGrantCommand, {
+    reportFailure: false,
+  });
+  const declineInvite = useAtomCommand(declineManagedRelayEnvironmentGrantCommand, {
+    reportFailure: false,
+  });
+  const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refreshAfterMutation, {
+    reportFailure: false,
+  });
+  const [respondingInviteId, setRespondingInviteId] = useState<string | null>(null);
   const handleHostBack = () => navigation.goBack();
   // Once signed in, stay on the signed-in view so signing out pops back instead of
   // flashing the sign-in form.
@@ -116,6 +143,37 @@ function ConfiguredSettingsAuthRouteScreen() {
       (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
     ).length ?? null;
   const isConnected = linkedMachinesCount !== null && linkedMachinesCount > 0;
+  const circles = peopleQuery.data?.circles ?? [];
+  const sharedMachines = relayCatalog.data?.shared ?? [];
+  const pendingInvites = relayCatalog.data?.pendingInvites ?? [];
+  const requireShareApproval = preferencesQuery.data
+    ? !preferencesQuery.data.autoAcceptShares
+    : false;
+
+  const handleToggleRequireApproval = async (nextRequired: boolean) => {
+    if (!preferencesQuery.accountId) return;
+    const result = await updatePreferences({
+      accountId: preferencesQuery.accountId,
+      autoAcceptShares: !nextRequired,
+    });
+    if (result._tag === "Success") {
+      preferencesQuery.refresh();
+    }
+  };
+
+  const handleRespondInvite = async (grantId: string, action: "accept" | "decline") => {
+    if (!relayCatalog.accountId) return;
+    setRespondingInviteId(grantId);
+    const result =
+      action === "accept"
+        ? await acceptInvite({ accountId: relayCatalog.accountId, grantId })
+        : await declineInvite({ accountId: relayCatalog.accountId, grantId });
+    setRespondingInviteId(null);
+    if (result._tag === "Success") {
+      relayCatalog.refresh();
+      void refreshDiscovery();
+    }
+  };
 
   const confirmSignOut = () => {
     Dialog.confirm({
@@ -190,15 +248,81 @@ function ConfiguredSettingsAuthRouteScreen() {
               )}
             </Text>
           </View>
+          {circles.length > 0 ? (
+            <View collapsable={false} className="flex-row flex-wrap gap-1.5">
+              {circles.map((circle) => (
+                <View
+                  key={circle.slug}
+                  collapsable={false}
+                  className="rounded-full bg-subtle px-2.5 py-1"
+                >
+                  <Text className="text-xs font-medium text-foreground">{circle.name}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
+
+        {pendingInvites.length > 0 ? (
+          <SettingsSection title={gt`Pending invites`}>
+            {pendingInvites.map((invite) => (
+              <View
+                key={invite.grantId}
+                collapsable={false}
+                className="gap-2.5 border-b border-border/40 px-4 py-3.5 last:border-b-0"
+              >
+                <View collapsable={false} className="gap-0.5">
+                  <Text className="text-sm font-semibold text-foreground">{invite.label}</Text>
+                  <Text className="text-xs text-foreground-muted">
+                    {gt`Shared by ${{ owner: invite.ownerDisplayName }}`}
+                    {invite.scopeSummary ? ` · ${invite.scopeSummary}` : ""}
+                  </Text>
+                </View>
+                <View collapsable={false} className="flex-row gap-2">
+                  <View collapsable={false} className="flex-1">
+                    <Button
+                      label={gt`Decline`}
+                      tone="secondary"
+                      fullWidth
+                      disabled={respondingInviteId === invite.grantId}
+                      onPress={() => void handleRespondInvite(invite.grantId, "decline")}
+                    />
+                  </View>
+                  <View collapsable={false} className="flex-1">
+                    <Button
+                      label={gt`Accept`}
+                      fullWidth
+                      loading={respondingInviteId === invite.grantId}
+                      onPress={() => void handleRespondInvite(invite.grantId, "accept")}
+                    />
+                  </View>
+                </View>
+              </View>
+            ))}
+          </SettingsSection>
+        ) : null}
 
         <SettingsSection title={gt`Portal Connect`}>
           <SettingsRow
             icon="globe"
             label={gt`Portal Connect & machines`}
-            value={linkedMachinesCount !== null ? `${linkedMachinesCount}` : undefined}
+            value={
+              linkedMachinesCount !== null
+                ? sharedMachines.length > 0
+                  ? gt`${{ owned: linkedMachinesCount }} owned · ${{ shared: sharedMachines.length }} shared`
+                  : `${linkedMachinesCount}`
+                : undefined
+            }
             valuePosition="trailing"
             onPress={() => setMode("machines")}
+          />
+          <SettingsSwitchRow
+            icon="person.fill.checkmark"
+            label={gt`Require approval for shares`}
+            subtitle={gt`Hold incoming shared machines as invites until you accept`}
+            value={requireShareApproval}
+            disabled={!preferencesQuery.accountId || preferencesQuery.isPending}
+            onValueChange={(nextValue) => void handleToggleRequireApproval(nextValue)}
           />
           <SettingsRow
             icon="bell.badge"

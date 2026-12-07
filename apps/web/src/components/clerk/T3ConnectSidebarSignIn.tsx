@@ -4,35 +4,36 @@ import { T, useGT } from "gt-react";
 import {
   ChevronsUpDownIcon,
   GlobeIcon,
+  InboxIcon,
   LogInIcon,
   LogOutIcon,
   RotateCwIcon,
+  ShieldCheckIcon,
   SmartphoneIcon,
   UserCogIcon,
 } from "lucide-react";
 
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
-import { useManagedRelayDevices, useManagedTunnelUsage } from "../../cloud/managedRelayState";
+import {
+  updateManagedRelayAccountPreferencesCommand,
+  useManagedRelayAccountPreferences,
+  useManagedRelayDevices,
+  useManagedRelayEnvironmentsCatalog,
+  useManagedRelayPeople,
+  useManagedTunnelUsage,
+} from "../../cloud/managedRelayState";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "../../cloud/publicConfig";
 import { detectRelayLinkMismatch } from "../../cloud/t3ConnectState";
 import { cn } from "../../lib/utils";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
 import { useT3ConnectAccountPage } from "./T3ConnectAccountPages";
 import { useT3ConnectAuthPrompt } from "./useT3ConnectAuthPrompt";
-
-/** Reserved extension data for Circles & Sharing milestones (`canvas-0sm` / `canvas-9wy`). */
-interface PortalAccountCircleBadge {
-  readonly slug: string;
-  readonly name: string;
-}
-
-interface PortalAccountMenuExtensions {
-  readonly circles?: ReadonlyArray<PortalAccountCircleBadge>;
-  readonly pendingInvitesCount?: number;
-}
 
 function accountInitials(name: string | null, email: string | null): string {
   const source = (name ?? email ?? "P").trim();
@@ -105,11 +106,7 @@ export function T3ConnectSidebarAvatar() {
   return <ConfiguredT3ConnectSidebarAvatar />;
 }
 
-function ConfiguredT3ConnectSidebarAvatar({
-  extensions,
-}: {
-  readonly extensions?: PortalAccountMenuExtensions;
-}) {
+function ConfiguredT3ConnectSidebarAvatar() {
   const gt = useGT();
   const clerk = useClerk();
   const navigate = useNavigate();
@@ -119,6 +116,12 @@ function ConfiguredT3ConnectSidebarAvatar({
   const primaryCloudLink = usePrimaryCloudLinkState();
   const tunnelUsage = useManagedTunnelUsage();
   const devices = useManagedRelayDevices();
+  const people = useManagedRelayPeople();
+  const catalog = useManagedRelayEnvironmentsCatalog();
+  const preferences = useManagedRelayAccountPreferences();
+  const updatePreferences = useAtomCommand(updateManagedRelayAccountPreferencesCommand, {
+    reportFailure: false,
+  });
 
   if (!isLoaded || !isSignedIn) return null;
 
@@ -162,8 +165,26 @@ function ConfiguredT3ConnectSidebarAvatar({
           : gt`Portal Connect off`;
   const triggerSecondary = relayMismatch !== null ? statusLabel : (primaryEmail ?? statusLabel);
   const pairedDevicesCount = devices.data?.length ?? 0;
-  const circles = extensions?.circles ?? [];
-  const pendingInvitesCount = extensions?.pendingInvitesCount ?? 0;
+  const circles = people.data?.circles ?? [];
+  const pendingInvitesCount = catalog.data?.pendingInvites.length ?? 0;
+  const requireShareApproval = preferences.data ? !preferences.data.autoAcceptShares : false;
+
+  const handleToggleRequireApproval = async (nextRequired: boolean) => {
+    if (!preferences.accountId) return;
+    const result = await updatePreferences({
+      accountId: preferences.accountId,
+      autoAcceptShares: !nextRequired,
+    });
+    if (result._tag === "Success") {
+      preferences.refresh();
+      toastManager.add({
+        type: "success",
+        title: nextRequired
+          ? gt`Incoming shares now require approval`
+          : gt`Incoming shares are accepted automatically`,
+      });
+    }
+  };
 
   return (
     <>
@@ -243,6 +264,17 @@ function ConfiguredT3ConnectSidebarAvatar({
                 ) : null}
               </div>
               <MenuSeparator />
+              {pendingInvitesCount > 0 ? (
+                <MenuItem onClick={() => void navigate({ to: "/settings/access" })}>
+                  <InboxIcon />
+                  <span className="flex-1 truncate">
+                    <T>Pending invites</T>
+                  </span>
+                  <Badge size="sm" variant="info">
+                    {pendingInvitesCount}
+                  </Badge>
+                </MenuItem>
+              ) : null}
               <MenuItem
                 onClick={() => {
                   if (relayMismatch !== null) {
@@ -271,6 +303,20 @@ function ConfiguredT3ConnectSidebarAvatar({
                   <MenuItemDetail>{pairedDevicesCount}</MenuItemDetail>
                 ) : null}
               </MenuItem>
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+                <span className="flex min-w-0 items-center gap-2 text-foreground">
+                  <ShieldCheckIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate">
+                    <T>Require approval for shares</T>
+                  </span>
+                </span>
+                <Switch
+                  checked={requireShareApproval}
+                  disabled={!preferences.accountId || preferences.isPending}
+                  onCheckedChange={(checked) => void handleToggleRequireApproval(checked)}
+                  aria-label={gt`Require approval for incoming shares`}
+                />
+              </div>
               <MenuItem onClick={() => accountPage.open?.("account")}>
                 <UserCogIcon />
                 <span className="flex-1 truncate">

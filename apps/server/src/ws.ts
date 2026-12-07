@@ -114,6 +114,7 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  EnvironmentGrantError,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -200,6 +201,9 @@ import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodi
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
+import * as AuthAccessAuditLog from "./persistence/AuthAccessAuditLog.ts";
+import * as AuthEnvironmentGrants from "./persistence/AuthEnvironmentGrants.ts";
+import * as CloudLink from "./cloud/CloudLink.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
@@ -1736,6 +1740,9 @@ export const layerWsRpc = (
       const openedPullRequestRead = Effect.provideService(SourceControlRateLimit.Interactive, true);
       const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
       const sessions = yield* SessionStore.SessionStore;
+      const environmentGrants = yield* AuthEnvironmentGrants.AuthEnvironmentGrantRepository;
+      const auditLog = yield* AuthAccessAuditLog.AuthAccessAuditLogRepository;
+      const cloudLinkOption = yield* Effect.serviceOption(CloudLink.CloudLink);
       const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
       const triage = yield* TriageService.TriageService;
       const hostResources = yield* HostResources.HostResources;
@@ -4084,6 +4091,113 @@ export const layerWsRpc = (
               );
             }),
           ),
+        [WS_METHODS.authListEnvironmentGrants]: (_input) =>
+          environmentGrants.listActive().pipe(
+            Effect.map((grants) => ({ grants })),
+            Effect.mapError(
+              (cause) =>
+                new EnvironmentGrantError({
+                  message: cause.message,
+                }),
+            ),
+          ),
+        [WS_METHODS.authUpsertEnvironmentGrant]: Effect.fnUntraced(function* (input) {
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          const existingByUser =
+            input.grantId === undefined
+              ? yield* environmentGrants
+                  .getActiveByGranteeUserId(input.granteeUserId)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) => new EnvironmentGrantError({ message: cause.message }),
+                    ),
+                  )
+              : Option.none();
+          const grantId =
+            input.grantId ??
+            (Option.isSome(existingByUser)
+              ? existingByUser.value.grantId
+              : `grant_${NodeCrypto.randomUUID()}`);
+          const grant = yield* environmentGrants
+            .upsert({
+              grantId,
+              granteeUserId: input.granteeUserId,
+              granteeEmail: input.granteeEmail,
+              granteeDisplayName: input.granteeDisplayName,
+              granteeAvatarUrl: input.granteeAvatarUrl ?? null,
+              preset: input.preset,
+              scopes: input.scopes,
+              runtimeModeCeiling: input.runtimeModeCeiling,
+              expiresAt: input.expiresAt,
+              nowIso,
+            })
+            .pipe(
+              Effect.mapError((cause) => new EnvironmentGrantError({ message: cause.message })),
+            );
+          yield* auditLog
+            .append({
+              occurredAt: nowIso,
+              actorUserId: currentSession.actor?.userId ?? "host-owner",
+              actorDisplayName: currentSession.actor?.displayName ?? "Host owner",
+              sessionId: currentSessionId,
+              action: "grant.upserted",
+              targetType: "grant",
+              targetId: grant.grantId,
+              summary: `${grant.granteeDisplayName} (${grant.preset})`,
+            })
+            .pipe(Effect.ignore);
+          const relaySynced = Option.isSome(cloudLinkOption)
+            ? yield* cloudLinkOption.value.syncEnvironmentGrant(grant)
+            : false;
+          return { grant, relaySynced };
+        }),
+        [WS_METHODS.authRevokeEnvironmentGrant]: Effect.fnUntraced(function* (input) {
+          const revokedAt = DateTime.formatIso(yield* DateTime.now);
+          const existing = yield* environmentGrants
+            .getByGrantId(input.grantId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          const revoked = yield* environmentGrants
+            .revoke({
+              grantId: input.grantId,
+              revokedAt,
+            })
+            .pipe(
+              Effect.mapError((cause) => new EnvironmentGrantError({ message: cause.message })),
+            );
+          const revokedSessions = yield* sessions
+            .revokeBySubject(AuthEnvironmentGrants.portalGrantSubject(input.grantId))
+            .pipe(Effect.orElseSucceed(() => 0));
+          if (revoked) {
+            yield* auditLog
+              .append({
+                occurredAt: revokedAt,
+                actorUserId: currentSession.actor?.userId ?? "host-owner",
+                actorDisplayName: currentSession.actor?.displayName ?? "Host owner",
+                sessionId: currentSessionId,
+                action: "grant.revoked",
+                targetType: "grant",
+                targetId: input.grantId,
+                summary: Option.isSome(existing)
+                  ? `Revoked ${existing.value.granteeDisplayName} (${revokedSessions} session${revokedSessions === 1 ? "" : "s"} ended)`
+                  : `Revoked grant ${input.grantId}`,
+              })
+              .pipe(Effect.ignore);
+          }
+          const relaySynced = Option.isSome(cloudLinkOption)
+            ? yield* cloudLinkOption.value.revokeEnvironmentGrant(input.grantId)
+            : false;
+          return { revoked, revokedSessions, relaySynced };
+        }),
+        [WS_METHODS.authListAccessAuditLog]: (input) =>
+          auditLog
+            .list({
+              ...(input.actorUserId !== undefined ? { actorUserId: input.actorUserId } : {}),
+              limit: input.limit ?? 50,
+              ...(input.beforeId !== undefined ? { beforeId: input.beforeId } : {}),
+            })
+            .pipe(
+              Effect.mapError((cause) => new EnvironmentGrantError({ message: cause.message })),
+            ),
         [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
           Stream.unwrap(
             Effect.map(resourceTelemetry.subscribe, ({ latest, changes }) =>
@@ -4099,7 +4213,125 @@ export const layerWsRpc = (
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
-  );
+  ).pipe(Layer.provide(AuthEnvironmentGrants.layer), Layer.provide(AuthAccessAuditLog.layer));
+
+function nonOwnerRpcAuditEntry(
+  method: string,
+  payload: unknown,
+): {
+  readonly action: string;
+  readonly targetType: string | null;
+  readonly targetId: string | null;
+  readonly summary: string;
+} | null {
+  const record =
+    typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
+  const stringField = (key: string): string | null =>
+    record && typeof record[key] === "string" && record[key].trim().length > 0
+      ? record[key].trim()
+      : null;
+
+  if (method === ORCHESTRATION_V2_WS_METHODS.dispatchCommand) {
+    const commandType = stringField("type") ?? method;
+    const threadId = stringField("threadId");
+    const projectId = stringField("projectId");
+    return {
+      action: commandType,
+      targetType: threadId ? "thread" : projectId ? "project" : "orchestration",
+      targetId: threadId ?? projectId,
+      summary: threadId ? `${commandType} on ${threadId}` : commandType,
+    };
+  }
+  if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
+    const projectId = stringField("projectId");
+    return {
+      action: "thread.launch",
+      targetType: projectId ? "project" : "thread",
+      targetId: projectId,
+      summary: projectId ? `Launched thread in ${projectId}` : "Launched thread",
+    };
+  }
+  if (method === ORCHESTRATION_V2_WS_METHODS.forceStopThread) {
+    const threadId = stringField("threadId");
+    return {
+      action: "thread.force_stop",
+      targetType: "thread",
+      targetId: threadId,
+      summary: threadId ? `Force-stopped ${threadId}` : "Force-stopped thread",
+    };
+  }
+  if (method === WS_METHODS.terminalOpen || method === WS_METHODS.terminalClose) {
+    const terminalId = stringField("terminalId");
+    const cwd = stringField("cwd");
+    return {
+      action: method,
+      targetType: "terminal",
+      targetId: terminalId,
+      summary: cwd ? `${method} (${cwd})` : method,
+    };
+  }
+  if (method === WS_METHODS.terminalWrite) {
+    const data = record && typeof record.data === "string" ? record.data : "";
+    if (!data.includes("\r") && !data.includes("\n")) return null;
+    const terminalId = stringField("terminalId");
+    const sanitized = data
+      .replace(/[\r\n]+/g, " ")
+      .trim()
+      .slice(0, 120);
+    return {
+      action: "terminal.command",
+      targetType: "terminal",
+      targetId: terminalId,
+      summary: sanitized.length > 0 ? sanitized : "Submitted terminal command",
+    };
+  }
+  if (method === WS_METHODS.projectsWriteFile || method === WS_METHODS.projectsMutate) {
+    const target = stringField("relativePath") ?? stringField("cwd");
+    return {
+      action: method,
+      targetType: "file",
+      targetId: target,
+      summary: target ? `${method} (${target})` : method,
+    };
+  }
+  if (
+    method === WS_METHODS.gitRunStackedAction ||
+    method === WS_METHODS.gitPreparePullRequestThread ||
+    method === WS_METHODS.vcsPull ||
+    method === WS_METHODS.vcsCreateWorktree ||
+    method === WS_METHODS.vcsRemoveWorktree ||
+    method === WS_METHODS.vcsCreateRef ||
+    method === WS_METHODS.vcsSwitchRef ||
+    method === WS_METHODS.vcsInit
+  ) {
+    const cwd = stringField("cwd");
+    return {
+      action: method,
+      targetType: "git",
+      targetId: cwd,
+      summary: cwd ? `${method} (${cwd})` : method,
+    };
+  }
+  if (
+    method === WS_METHODS.serverUpdateSettings ||
+    method === WS_METHODS.serverSignalProcess ||
+    method === WS_METHODS.projectsCreateNew ||
+    method === WS_METHODS.threadsMoveWorkspace ||
+    method === WS_METHODS.projectsCreateFromThread ||
+    method === WS_METHODS.pullRequestsRunAction ||
+    method === WS_METHODS.pullRequestsComment ||
+    method === WS_METHODS.pullRequestsSubmitReview
+  ) {
+    const target = stringField("threadId") ?? stringField("projectId") ?? stringField("title");
+    return {
+      action: method,
+      targetType: "environment",
+      targetId: target,
+      summary: target ? `${method} (${target})` : method,
+    };
+  }
+  return null;
+}
 
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {
@@ -4123,6 +4355,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const auditLog = yield* AuthAccessAuditLog.AuthAccessAuditLogRepository;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4173,16 +4406,39 @@ export const layer = Layer.unwrap(
                   // Anonymous product signal: the feature and its enum variant,
                   // credited to the connecting client's surface only.
                   const usage = featureUsage(method, payload);
-                  return usage === undefined
-                    ? Effect.void
-                    : analytics
-                        .record("feature.used", {
-                          ...usage,
-                          ...(clientAnalyticsProps.surface === undefined
-                            ? {}
-                            : { surface: clientAnalyticsProps.surface }),
-                        })
-                        .pipe(Effect.ignore);
+                  const recordUsage =
+                    usage === undefined
+                      ? Effect.void
+                      : analytics
+                          .record("feature.used", {
+                            ...usage,
+                            ...(clientAnalyticsProps.surface === undefined
+                              ? {}
+                              : { surface: clientAnalyticsProps.surface }),
+                          })
+                          .pipe(Effect.ignore);
+                  const auditEntry =
+                    session.actor !== undefined ? nonOwnerRpcAuditEntry(method, payload) : null;
+                  if (auditEntry === null || session.actor === undefined) {
+                    return recordUsage;
+                  }
+                  const actor = session.actor;
+                  const recordAudit = DateTime.now.pipe(
+                    Effect.flatMap((now) =>
+                      auditLog.append({
+                        occurredAt: DateTime.formatIso(now),
+                        actorUserId: actor.userId,
+                        actorDisplayName: actor.displayName,
+                        sessionId: session.sessionId,
+                        action: auditEntry.action,
+                        targetType: auditEntry.targetType,
+                        targetId: auditEntry.targetId,
+                        summary: auditEntry.summary,
+                      }),
+                    ),
+                    Effect.ignore,
+                  );
+                  return Effect.andThen(recordUsage, recordAudit);
                 }),
                 rpcInstrumentationLayer,
               ),
@@ -4286,4 +4542,8 @@ export const layer = Layer.unwrap(
       ),
     );
   }),
-).pipe(Layer.provide(NpmRelease.layer));
+).pipe(
+  Layer.provide(NpmRelease.layer),
+  Layer.provide(AuthEnvironmentGrants.layer),
+  Layer.provide(AuthAccessAuditLog.layer),
+);

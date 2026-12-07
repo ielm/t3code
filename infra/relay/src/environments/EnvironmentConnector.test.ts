@@ -24,6 +24,7 @@ import * as Tracer from "effect/Tracer";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
+import * as EnvironmentGrants from "./EnvironmentGrants.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as EnvironmentConnector from "./EnvironmentConnector.ts";
@@ -523,5 +524,80 @@ describe("EnvironmentConnector", () => {
         expect(result.cause.toString()).toContain("EnvironmentMintResponseInvalid");
       }
     }).pipe(Effect.provide(layerConnectorTest(execute)));
+  });
+
+  it.effect("allows an accepted shared grantee to connect with their own sub claim", () => {
+    const seenProofs: Array<RelayCloudMintCredentialProofPayload> = [];
+    const execute = (request: HttpClientRequest.HttpClientRequest) =>
+      Effect.sync(() => {
+        const mintRequest = decodeMintRequestBody(requestBodyText(request));
+        seenProofs.push(
+          decodeRequestProof<RelayCloudMintCredentialProofPayload>(mintRequest.proof),
+        );
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json(signMintResponse(mintRequest), { status: 200 }),
+        );
+      });
+
+    const grantsLayer = Layer.succeed(
+      EnvironmentGrants.EnvironmentGrants,
+      EnvironmentGrants.EnvironmentGrants.of({
+        upsertGrant: () => Effect.die("unused"),
+        revokeGrant: () => Effect.die("unused"),
+        respondToGrant: () => Effect.die("unused"),
+        listForGrantee: () => Effect.succeed({ shared: [], pendingInvites: [] }),
+        findActiveAcceptedGrant: ({ environmentId, granteeUserId }) =>
+          Effect.succeed(
+            environmentId === "env-connector-test" && granteeUserId === "user_grantee"
+              ? {
+                  grantId: "grant_1",
+                  environmentId: "env-connector-test",
+                  ownerUserId: "user_123",
+                  granteeUserId: "user_grantee",
+                  role: "collaborator",
+                  scopeSummary: "collaborator · 8 permissions",
+                  status: "accepted",
+                  expiresAt: null,
+                  revokedAt: null,
+                  createdAt: new Date("2026-05-25T00:00:00.000Z"),
+                  updatedAt: new Date("2026-05-25T00:00:00.000Z"),
+                }
+              : null,
+          ),
+      }),
+    );
+
+    return Effect.gen(function* () {
+      const connector = yield* EnvironmentConnector.EnvironmentConnector;
+      const result = yield* connector.connect({
+        userId: "user_grantee",
+        environmentId: "env-connector-test",
+        clientProofKeyThumbprint: "grantee-proof-thumbprint",
+      });
+
+      expect(seenProofs[0]?.sub).toBe("user_grantee");
+      expect(result.environmentId).toBe("env-connector-test");
+      expect(result.credential).toBe("pairing_credential");
+
+      const denied = yield* Effect.flip(
+        connector.connect({
+          userId: "user_stranger",
+          environmentId: "env-connector-test",
+          clientProofKeyThumbprint: "stranger-proof-thumbprint",
+        }),
+      );
+      expect(isEnvironmentConnectNotAuthorized(denied)).toBe(true);
+    }).pipe(
+      Effect.provide(
+        layerConnectorTest(execute, {
+          links: {
+            ...makeLinks(),
+            getForUser: (input) =>
+              input.userId === "user_123" ? makeLinks().getForUser(input) : Effect.succeed(null),
+          },
+        }).pipe(Layer.provide(grantsLayer)),
+      ),
+    );
   });
 });

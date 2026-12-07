@@ -153,6 +153,7 @@ import {
   LocalEnvironmentMcpUrlRow,
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
+import { EnvironmentPeopleSection } from "./EnvironmentPeopleSection";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 import {
   type ConnectDeviceRevokeRequest,
@@ -1341,6 +1342,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             </SettingsSection>
+          ) : null}
+          {cloudConfigured && (canReadAccess || canWriteAccess) ? (
+            <EnvironmentPeopleSection
+              environmentId={accessEnvironmentId}
+              canRead={canReadAccess}
+              canWrite={canWriteAccess}
+            />
           ) : null}
           {!cloudConfigured ? renderConnectPhoneSection(false) : null}
           <SettingsSection

@@ -1,16 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  acceptManagedRelayEnvironmentGrant,
   createManagedRelayQueryManager,
+  declineManagedRelayEnvironmentGrant,
   deregisterManagedRelayEnvironment,
+  ManagedRelay,
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
+  updateManagedRelayAccountPreferences,
 } from "@t3tools/client-runtime/relay";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
+import type {
+  RelayAccountPreferences,
+  RelayClientEnvironmentRecord,
+  RelayListPeopleResponse,
+} from "@t3tools/contracts/relay";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Runtime from "../../lib/runtime";
@@ -36,9 +44,112 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
   },
 );
 
+export const updateManagedRelayAccountPreferencesCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "mobile:managed-relay:update-account-preferences",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: {
+      mode: "serial",
+      key: (input: { readonly accountId: string }) => input.accountId,
+    },
+    execute: (
+      input: { readonly accountId: string; readonly autoAcceptShares: boolean },
+      registry,
+    ) => updateManagedRelayAccountPreferences(registry, input),
+  },
+);
+
+export const acceptManagedRelayEnvironmentGrantCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "mobile:managed-relay:accept-environment-grant",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: {
+      mode: "serial",
+      key: (input: { readonly accountId: string }) => input.accountId,
+    },
+    execute: (input: { readonly accountId: string; readonly grantId: string }, registry) =>
+      acceptManagedRelayEnvironmentGrant(registry, input),
+  },
+);
+
+export const declineManagedRelayEnvironmentGrantCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "mobile:managed-relay:decline-environment-grant",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: {
+      mode: "serial",
+      key: (input: { readonly accountId: string }) => input.accountId,
+    },
+    execute: (input: { readonly accountId: string; readonly grantId: string }, registry) =>
+      declineManagedRelayEnvironmentGrant(registry, input),
+  },
+);
+
 const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayClientEnvironmentRecord>>([]),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:environments:null"));
+
+const EMPTY_CATALOG_ATOM = Atom.make(
+  AsyncResult.success<ManagedRelay.ManagedRelayEnvironmentsCatalog>({
+    environments: [],
+    shared: [],
+    pendingInvites: [],
+  }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:environments-catalog:null"));
+
+const EMPTY_PEOPLE_ATOM = Atom.make(
+  AsyncResult.success<RelayListPeopleResponse>({ circles: [], people: [] }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:people:null"));
+
+const EMPTY_PREFERENCES_ATOM = Atom.make(
+  AsyncResult.success<RelayAccountPreferences>({ autoAcceptShares: true }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:account-preferences:null"));
+
+export function useManagedRelayEnvironmentsCatalog() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId
+    ? managedRelayQueryManager.environmentsCatalogAtom(accountId)
+    : EMPTY_CATALOG_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
+
+export function useManagedRelayPeople() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId ? managedRelayQueryManager.peopleAtom(accountId) : EMPTY_PEOPLE_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshPeople(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
+
+export function useManagedRelayAccountPreferences() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId
+    ? managedRelayQueryManager.accountPreferencesAtom(accountId)
+    : EMPTY_PREFERENCES_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshAccountPreferences(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
 
 export function useManagedRelayEnvironments() {
   const session = useAtomValue(managedRelaySessionAtom);

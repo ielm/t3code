@@ -1,12 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  acceptManagedRelayEnvironmentGrant,
   createManagedRelayQueryManager,
   createManagedRelayT3ChatLinkRequest,
+  declineManagedRelayEnvironmentGrant,
   deregisterManagedRelayEnvironment,
+  lookupManagedRelayPersonByEmail,
   ManagedRelay,
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
   unlinkManagedRelayT3Chat,
+  updateManagedRelayAccountPreferences,
 } from "@t3tools/client-runtime/relay";
 import {
   createAtomCommandScheduler,
@@ -15,8 +19,10 @@ import {
 import {
   DEFAULT_MANAGED_TUNNEL_LIMIT,
   T3CHAT_PLAN_TUNNEL_LIMITS,
+  type RelayAccountPreferences,
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
+  type RelayListPeopleResponse,
   type RelayT3ChatLinkResponse,
 } from "@t3tools/contracts/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -79,6 +85,52 @@ export const unlinkManagedRelayT3ChatCommand = createRuntimeCommand(managedRelay
     unlinkManagedRelayT3Chat(registry, input),
 });
 
+export const lookupManagedRelayPersonByEmailCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "web:managed-relay:lookup-person-by-email",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: accountSerial,
+    execute: (input: { readonly accountId: string; readonly email: string }, registry) =>
+      lookupManagedRelayPersonByEmail(registry, input),
+  },
+);
+
+export const updateManagedRelayAccountPreferencesCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "web:managed-relay:update-account-preferences",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: accountSerial,
+    execute: (
+      input: { readonly accountId: string; readonly autoAcceptShares: boolean },
+      registry,
+    ) => updateManagedRelayAccountPreferences(registry, input),
+  },
+);
+
+export const acceptManagedRelayEnvironmentGrantCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "web:managed-relay:accept-environment-grant",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: accountSerial,
+    execute: (input: { readonly accountId: string; readonly grantId: string }, registry) =>
+      acceptManagedRelayEnvironmentGrant(registry, input),
+  },
+);
+
+export const declineManagedRelayEnvironmentGrantCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "web:managed-relay:decline-environment-grant",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: accountSerial,
+    execute: (input: { readonly accountId: string; readonly grantId: string }, registry) =>
+      declineManagedRelayEnvironmentGrant(registry, input),
+  },
+);
+
 const EMPTY_T3CHAT_LINK_ATOM = Atom.make(
   AsyncResult.success<RelayT3ChatLinkResponse>({ available: false, link: null }),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:t3chat-link:null"));
@@ -106,6 +158,65 @@ const EMPTY_ENVIRONMENTS_ATOM = Atom.make(
 const EMPTY_DEVICES_ATOM = Atom.make(
   AsyncResult.success<ReadonlyArray<RelayClientDeviceRecord>>([]),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:devices:null"));
+
+const EMPTY_CATALOG_ATOM = Atom.make(
+  AsyncResult.success<ManagedRelay.ManagedRelayEnvironmentsCatalog>({
+    environments: [],
+    shared: [],
+    pendingInvites: [],
+  }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:environments-catalog:null"));
+
+const EMPTY_PEOPLE_ATOM = Atom.make(
+  AsyncResult.success<RelayListPeopleResponse>({ circles: [], people: [] }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:people:null"));
+
+const EMPTY_PREFERENCES_ATOM = Atom.make(
+  AsyncResult.success<RelayAccountPreferences>({ autoAcceptShares: true }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:account-preferences:null"));
+
+export function useManagedRelayEnvironmentsCatalog() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId
+    ? managedRelayQueryManager.environmentsCatalogAtom(accountId)
+    : EMPTY_CATALOG_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
+
+export function useManagedRelayPeople() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId ? managedRelayQueryManager.peopleAtom(accountId) : EMPTY_PEOPLE_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshPeople(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
+
+export function useManagedRelayAccountPreferences() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId
+    ? managedRelayQueryManager.accountPreferencesAtom(accountId)
+    : EMPTY_PREFERENCES_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshAccountPreferences(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
 
 export function useManagedRelayEnvironments() {
   const session = useAtomValue(managedRelaySessionAtom);

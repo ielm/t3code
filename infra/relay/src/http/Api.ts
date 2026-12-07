@@ -25,6 +25,7 @@ import * as HttpObservability from "@t3tools/shared/httpObservability";
 
 import {
   RelayApi,
+  RelayAdminAuth,
   RelayAgentActivityPublishProofExpiredError,
   RelayAgentActivityPublishProofInvalidError,
   RelayClientAuth,
@@ -59,12 +60,14 @@ import {
   verifyRelayJwt,
 } from "@t3tools/shared/relayJwt";
 
+import * as Directory from "../accounts/Directory.ts";
 import * as DeliveryAttempts from "../agentActivity/DeliveryAttempts.ts";
 import * as AgentActivityRows from "../agentActivity/AgentActivityRows.ts";
 import * as Devices from "../agentActivity/Devices.ts";
 import * as DpopProofs from "../auth/DpopProofs.ts";
 import * as RelayTokens from "../auth/RelayTokens.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
+import * as EnvironmentGrants from "../environments/EnvironmentGrants.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
@@ -132,7 +135,7 @@ const appendRelayTraceContextResponseHeader = Effect.gen(function* () {
 }).pipe(Effect.ignore);
 
 const relayCorsMiddleware = HttpMiddleware.cors({
-  allowedMethods: ["GET", "POST", "DELETE", "OPTIONS"],
+  allowedMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["authorization", "b3", "traceparent", "content-type", "dpop"],
   exposedHeaders: ["traceparent", "www-authenticate"],
   maxAge: 86_400,
@@ -337,6 +340,32 @@ export const layerClientAuth = Layer.effect(
             token,
           }),
         );
+      }),
+    };
+  }),
+);
+
+function constantTimeEqualStrings(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export const layerAdminAuth = Layer.effect(
+  RelayAdminAuth,
+  Effect.gen(function* () {
+    const config = yield* RelayConfiguration.RelayConfiguration;
+    return {
+      adminBearer: Effect.fn("relay.auth.admin.bearer")(function* (httpEffect, { credential }) {
+        const expected = config.adminSecret ? Redacted.value(config.adminSecret).trim() : "";
+        const provided = readHttpAuthorizationCredential(credential).trim();
+        if (!expected || !provided || !constantTimeEqualStrings(provided, expected)) {
+          return yield* relayAuthInvalidError("not_authorized");
+        }
+        return yield* httpEffect;
       }),
     };
   }),
@@ -816,13 +845,22 @@ export const layerClientApi = HttpApiBuilder.group(
     const devices = yield* Devices.Devices;
     const t3Chat = yield* T3ChatAccounts.T3ChatAccounts;
     const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
+    const directoryOption = yield* Effect.serviceOption(Directory.Directory);
+    const grantsOption = yield* Effect.serviceOption(EnvironmentGrants.EnvironmentGrants);
     return handlers
       .handle(
         "listEnvironments",
         Effect.fn("relay.api.client.listEnvironments")(function* () {
           const { userId } = yield* RelayClientPrincipal;
+          if (Option.isSome(directoryOption)) {
+            yield* directoryOption.value.ensureUserProfile(userId).pipe(Effect.ignore);
+          }
           const environments = yield* links.listForUser({ userId });
-          return { environments };
+          if (Option.isNone(grantsOption)) {
+            return { environments };
+          }
+          const { shared, pendingInvites } = yield* grantsOption.value.listForGrantee(userId);
+          return { environments, shared, pendingInvites };
         }, mapRelayCommonApiErrors("not_authorized")),
       )
       .handle(
@@ -1028,6 +1066,79 @@ export const layerClientApi = HttpApiBuilder.group(
             .unlink({ userId })
             .pipe(Effect.catch(() => relayInternalErrorResponse("upstream_unavailable")));
           return { ok: true };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "listPeople",
+        Effect.fn("relay.api.client.listPeople")(function* () {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(directoryOption)) {
+            return { circles: [], people: [] };
+          }
+          yield* directoryOption.value.ensureUserProfile(userId).pipe(Effect.ignore);
+          return yield* directoryOption.value.listPeopleForUser(userId);
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "lookupPersonByEmail",
+        Effect.fn("relay.api.client.lookupPersonByEmail")(function* ({ payload }) {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(directoryOption)) {
+            return { person: null };
+          }
+          const person = yield* directoryOption.value.lookupUserByEmail({
+            callerUserId: userId,
+            email: payload.email,
+          });
+          return { person };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "getAccountPreferences",
+        Effect.fn("relay.api.client.getAccountPreferences")(function* () {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(directoryOption)) {
+            return { autoAcceptShares: false };
+          }
+          return yield* directoryOption.value.getPreferences(userId);
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "updateAccountPreferences",
+        Effect.fn("relay.api.client.updateAccountPreferences")(function* ({ payload }) {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(directoryOption)) {
+            return payload;
+          }
+          return yield* directoryOption.value.updatePreferences(userId, payload);
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "acceptEnvironmentGrant",
+        Effect.fn("relay.api.client.acceptEnvironmentGrant")(function* ({ params }) {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(grantsOption)) {
+            return { ok: false, status: "revoked" as const };
+          }
+          return yield* grantsOption.value.respondToGrant({
+            granteeUserId: userId,
+            grantId: params.grantId,
+            decision: "accepted",
+          });
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "declineEnvironmentGrant",
+        Effect.fn("relay.api.client.declineEnvironmentGrant")(function* ({ params }) {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(grantsOption)) {
+            return { ok: false, status: "revoked" as const };
+          }
+          return yield* grantsOption.value.respondToGrant({
+            granteeUserId: userId,
+            grantId: params.grantId,
+            decision: "declined",
+          });
         }, mapRelayCommonApiErrors("not_authorized")),
       );
   }),
@@ -1460,6 +1571,99 @@ export const layerServerApi = HttpApiBuilder.group(
           });
           return { pending };
         }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "upsertEnvironmentGrant",
+        Effect.fn("relay.api.server.upsertEnvironmentGrant")(function* ({ params, payload }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          const principal = yield* RelayEnvironmentPrincipal;
+          const links = yield* EnvironmentLinks.EnvironmentLinks;
+          const grantsOption = yield* Effect.serviceOption(EnvironmentGrants.EnvironmentGrants);
+          const directoryOption = yield* Effect.serviceOption(Directory.Directory);
+          if (Option.isNone(grantsOption)) {
+            return { ok: false, status: "revoked" as const };
+          }
+          const ownerLinks = yield* links.listDeliveryUsersForEnvironment({
+            environmentId: params.environmentId,
+            environmentPublicKey: principal.environmentPublicKey,
+          });
+          const owner = ownerLinks[0];
+          if (!owner) {
+            return yield* relayAuthInvalidError("not_authorized");
+          }
+          if (Option.isSome(directoryOption)) {
+            yield* directoryOption.value.ensureUserProfile(owner.userId).pipe(Effect.ignore);
+            yield* directoryOption.value
+              .ensureUserProfile(payload.granteeUserId)
+              .pipe(Effect.ignore);
+          }
+          const result = yield* grantsOption.value.upsertGrant({
+            grantId: payload.grantId,
+            environmentId: params.environmentId,
+            ownerUserId: owner.userId,
+            granteeUserId: payload.granteeUserId,
+            role: payload.role,
+            scopeSummary: payload.scopeSummary,
+            expiresAt: payload.expiresAt,
+          });
+          return { ok: true, status: result.status };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "revokeEnvironmentGrant",
+        Effect.fn("relay.api.server.revokeEnvironmentGrant")(function* ({ params }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          const grantsOption = yield* Effect.serviceOption(EnvironmentGrants.EnvironmentGrants);
+          if (Option.isNone(grantsOption)) {
+            return { ok: false };
+          }
+          const ok = yield* grantsOption.value.revokeGrant({
+            environmentId: params.environmentId,
+            grantId: params.grantId,
+          });
+          return { ok };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      );
+  }),
+);
+
+export const layerAdminApi = HttpApiBuilder.group(
+  RelayApi,
+  "admin",
+  Effect.fnUntraced(function* (handlers) {
+    const directory = yield* Directory.Directory;
+    return handlers
+      .handle(
+        "listCircles",
+        Effect.fn("relay.api.admin.listCircles")(function* () {
+          const circles = yield* directory.listAdminCircles();
+          return { circles };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "addCircleMember",
+        Effect.fn("relay.api.admin.addCircleMember")(function* ({ params, payload }) {
+          yield* directory.addAdminCircleMember({
+            slug: params.slug,
+            userId: payload.userId,
+            ...(payload.circleName !== undefined ? { circleName: payload.circleName } : {}),
+            ...(payload.displayName !== undefined ? { displayName: payload.displayName } : {}),
+            ...(payload.primaryEmail !== undefined ? { primaryEmail: payload.primaryEmail } : {}),
+            ...(payload.avatarUrl !== undefined ? { avatarUrl: payload.avatarUrl } : {}),
+            ...(payload.role !== undefined ? { role: payload.role } : {}),
+          });
+          return { ok: true };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "removeCircleMember",
+        Effect.fn("relay.api.admin.removeCircleMember")(function* ({ params }) {
+          yield* directory.removeAdminCircleMember({
+            slug: params.slug,
+            userId: params.userId,
+          });
+          return { ok: true };
+        }, mapRelayCommonApiErrors("not_authorized")),
       );
   }),
 );
@@ -1503,6 +1707,8 @@ const RelayCommonPersistenceError = Schema.Union([
   LiveActivities.LiveActivityDeliveryMarkPersistenceError,
   DeliveryAttempts.DeliveryAttemptRecordPersistenceError,
   EnvironmentLinks.EnvironmentLinkEnvironmentLookupPersistenceError,
+  EnvironmentGrants.EnvironmentGrantPersistenceError,
+  Directory.DirectoryPersistenceError,
   HookInbox.HookInboxError,
 ]);
 type RelayCommonPersistenceError = typeof RelayCommonPersistenceError.Type;

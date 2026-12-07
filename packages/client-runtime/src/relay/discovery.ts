@@ -3,6 +3,7 @@ import { translatableDetail } from "../errors/translatable.ts";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,
+  RelaySharedEnvironmentRecord,
 } from "@t3tools/contracts/relay";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import {
@@ -36,6 +37,10 @@ export interface RelayDiscoveredEnvironment {
 
 export interface RelayEnvironmentDiscoveryState {
   readonly environments: ReadonlyMap<string, RelayDiscoveredEnvironment>;
+  /** Shared-environment metadata keyed by environmentId for accepted shares. */
+  readonly sharedMetadata: ReadonlyMap<string, RelaySharedEnvironmentRecord>;
+  /** Incoming environment share invites awaiting acceptance or decline. */
+  readonly pendingInvites: ReadonlyArray<RelaySharedEnvironmentRecord>;
   // Only a loaded account list distinguishes a missing registration from an unknown one.
   readonly listed: boolean;
   readonly refreshing: boolean;
@@ -53,6 +58,8 @@ export class RelayEnvironmentDiscovery extends Context.Service<
 
 export const EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE: RelayEnvironmentDiscoveryState = {
   environments: new Map(),
+  sharedMetadata: new Map(),
+  pendingInvites: [],
   listed: false,
   refreshing: false,
   offline: false,
@@ -232,11 +239,8 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
       let generation = yield* Ref.get(accountGeneration);
       yield* Ref.set(refreshGeneration, generation);
       yield* SubscriptionRef.set(state, {
-        environments: new Map(),
-        listed: false,
+        ...EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE,
         refreshing: true,
-        offline: false,
-        error: Option.none(),
       });
 
       // Sign-out triggers credentials-changed refreshes and must settle to an empty list.
@@ -271,29 +275,59 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
       }
       yield* Ref.set(activeAccountId, accountId);
 
-      const environments = yield* relay
-        .listEnvironments({ clerkToken })
-        .pipe(Effect.mapError(mapManagedRelayError));
+      const catalog = yield* (
+        relay.listEnvironmentsWithShares
+          ? relay.listEnvironmentsWithShares({ clerkToken })
+          : relay.listEnvironments({ clerkToken }).pipe(
+              Effect.map((environments) => ({
+                environments,
+                shared: [] as ReadonlyArray<RelaySharedEnvironmentRecord>,
+                pendingInvites: [] as ReadonlyArray<RelaySharedEnvironmentRecord>,
+              })),
+            )
+      ).pipe(Effect.mapError(mapManagedRelayError));
       if ((yield* Ref.get(accountGeneration)) !== generation) {
         return;
       }
       const next = new Map<string, RelayDiscoveredEnvironment>();
-      for (const environment of environments) {
+      const sharedMetadata = new Map<string, RelaySharedEnvironmentRecord>();
+      const allEnvironments: Array<RelayClientEnvironmentRecord> = [];
+      for (const environment of catalog.environments) {
         next.set(environment.environmentId, {
           environment,
           availability: "checking",
           status: Option.none(),
           error: Option.none(),
         });
+        allEnvironments.push(environment);
+      }
+      for (const shared of catalog.shared) {
+        if (next.has(shared.environmentId)) continue;
+        const record: RelayClientEnvironmentRecord = {
+          environmentId: shared.environmentId,
+          label: shared.label,
+          endpoint: shared.endpoint,
+          linkedAt: shared.createdAt,
+        };
+        next.set(shared.environmentId, {
+          environment: record,
+          availability: "checking",
+          status: Option.none(),
+          error: Option.none(),
+        });
+        sharedMetadata.set(shared.environmentId, shared);
+        allEnvironments.push(record);
       }
       yield* SubscriptionRef.update(state, (current) => ({
         ...current,
         environments: next,
+        sharedMetadata,
+        pendingInvites: catalog.pendingInvites,
         listed: true,
       }));
 
       yield* Effect.forEach(
-        environments,
+        allEnvironments,
         (environment) => refreshStatus(generation, clerkToken, environment),
         {
           concurrency: "unbounded",
@@ -340,14 +374,33 @@ export const make = Effect.fn("RelayEnvironmentDiscovery.make")(function* () {
       }
       const generation = yield* Ref.get(accountGeneration);
       const clerkToken = yield* session.clerkToken;
-      const listed = yield* relay.listEnvironments({ clerkToken });
+      const catalog = yield* relay.listEnvironmentsWithShares
+        ? relay.listEnvironmentsWithShares({ clerkToken })
+        : relay.listEnvironments({ clerkToken }).pipe(
+            Effect.map((environments) => ({
+              environments,
+              shared: [] as ReadonlyArray<RelaySharedEnvironmentRecord>,
+              pendingInvites: [] as ReadonlyArray<RelaySharedEnvironmentRecord>,
+            })),
+          );
       if ((yield* Ref.get(accountGeneration)) !== generation) {
         return;
       }
-      const known = (yield* SubscriptionRef.get(state)).environments;
+      const currentState = yield* SubscriptionRef.get(state);
+      const known = currentState.environments;
+      const listedIds = new Set<string>([
+        ...catalog.environments.map((environment) => environment.environmentId),
+        ...catalog.shared.map((shared) => shared.environmentId),
+      ]);
+      const pendingChanged =
+        catalog.pendingInvites.length !== currentState.pendingInvites.length ||
+        catalog.pendingInvites.some(
+          (invite, index) => invite.grantId !== currentState.pendingInvites[index]?.grantId,
+        );
       if (
-        listed.length === known.size &&
-        listed.every((environment) => known.has(environment.environmentId))
+        !pendingChanged &&
+        listedIds.size === known.size &&
+        [...listedIds].every((environmentId) => known.has(environmentId))
       ) {
         return;
       }

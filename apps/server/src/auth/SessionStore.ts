@@ -6,6 +6,7 @@ import {
   type AuthClientMetadata,
   type AuthClientSession,
   type AuthEnvironmentScope,
+  type AuthSessionActor,
   AuthWebSocketTicketUse,
   RuntimeMode,
   type ServerAuthSessionMethod,
@@ -24,6 +25,8 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as AuthAccessAuditLog from "../persistence/AuthAccessAuditLog.ts";
+import * as AuthEnvironmentGrants from "../persistence/AuthEnvironmentGrants.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import type {
   ServerAuthInternalError,
@@ -63,6 +66,8 @@ export interface VerifiedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly runtimeModeCeiling?: RuntimeMode;
+  /** Verified actor for non-owner shared sessions (environment or thread grants). */
+  readonly actor?: AuthSessionActor;
   /** An MCP client that is another T3 Code environment's peer link. */
   readonly peerLink?: true;
 }
@@ -483,6 +488,10 @@ export class SessionStore extends Context.Service<
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
+    /** Revokes every session issued for a subject (e.g. a revoked environment grant). */
+    readonly revokeBySubject: (
+      subject: string,
+    ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
   }
@@ -561,6 +570,9 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  const environmentGrantsOption = yield* Effect.serviceOption(
+    AuthEnvironmentGrants.AuthEnvironmentGrantRepository,
+  );
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -920,6 +932,46 @@ const make = Effect.gen(function* () {
         });
       }
 
+      // For shared-environment grants, enforce the authoritative SQLite grant live on every verify.
+      const portalGrantId = AuthEnvironmentGrants.grantIdFromPortalSubject(claims.sub);
+      let effectiveScopes: ReadonlyArray<AuthEnvironmentScope> = row.value.scopes;
+      let effectiveCeiling: RuntimeMode | undefined = claims.rtc;
+      let verifiedActor: AuthSessionActor | undefined;
+      if (portalGrantId !== null) {
+        if (Option.isNone(environmentGrantsOption)) {
+          return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
+        }
+        const grantOption = yield* environmentGrantsOption.value
+          .getByGrantId(portalGrantId)
+          .pipe(
+            Effect.mapError(
+              (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
+            ),
+          );
+        if (Option.isNone(grantOption) || grantOption.value.revokedAt !== null) {
+          return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
+        }
+        const grant = grantOption.value;
+        if (grant.expiresAt !== null) {
+          const grantExpiryMs = Date.parse(grant.expiresAt);
+          if (!Number.isNaN(grantExpiryMs) && grantExpiryMs <= observedAt.epochMilliseconds) {
+            return yield* new SessionTokenExpiredError({
+              sessionId: claims.sid,
+              expiresAt: DateTime.makeUnsafe(grantExpiryMs),
+              observedAt,
+            });
+          }
+        }
+        effectiveScopes = grant.scopes;
+        effectiveCeiling = grant.runtimeModeCeiling ?? effectiveCeiling;
+        verifiedActor = {
+          userId: grant.granteeUserId,
+          displayName: grant.granteeDisplayName,
+          ...(grant.granteeEmail ? { email: grant.granteeEmail } : {}),
+          grantId: grant.grantId,
+        };
+      }
+
       return {
         sessionId: claims.sid,
         token,
@@ -927,9 +979,10 @@ const make = Effect.gen(function* () {
         client: toClientMetadata(row.value.client),
         expiresAt: rowHoldsDeadline ? row.value.expiresAt : expiresAt.value,
         subject: claims.sub,
-        scopes: row.value.scopes,
+        scopes: effectiveScopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
+        ...(effectiveCeiling ? { runtimeModeCeiling: effectiveCeiling } : {}),
+        ...(verifiedActor ? { actor: verifiedActor } : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
       } satisfies VerifiedSession;
     },
@@ -1142,6 +1195,45 @@ const make = Effect.gen(function* () {
       });
     }
 
+    const portalGrantId = AuthEnvironmentGrants.grantIdFromPortalSubject(row.value.subject);
+    let effectiveScopes: ReadonlyArray<AuthEnvironmentScope> = row.value.scopes;
+    let effectiveCeiling: RuntimeMode | undefined;
+    let verifiedActor: AuthSessionActor | undefined;
+    if (portalGrantId !== null) {
+      if (Option.isNone(environmentGrantsOption)) {
+        return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
+      }
+      const grantOption = yield* environmentGrantsOption.value
+        .getByGrantId(portalGrantId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new WebSocketTokenVerificationError({ sessionId: claims.sid, cause }),
+          ),
+        );
+      if (Option.isNone(grantOption) || grantOption.value.revokedAt !== null) {
+        return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
+      }
+      const grant = grantOption.value;
+      if (grant.expiresAt !== null) {
+        const grantExpiryMs = Date.parse(grant.expiresAt);
+        if (!Number.isNaN(grantExpiryMs) && grantExpiryMs <= observedAt.epochMilliseconds) {
+          return yield* new WebSocketSessionExpiredError({
+            sessionId: claims.sid,
+            expiresAt: DateTime.makeUnsafe(grantExpiryMs),
+            observedAt,
+          });
+        }
+      }
+      effectiveScopes = grant.scopes;
+      effectiveCeiling = grant.runtimeModeCeiling ?? undefined;
+      verifiedActor = {
+        userId: grant.granteeUserId,
+        displayName: grant.granteeDisplayName,
+        ...(grant.granteeEmail ? { email: grant.granteeEmail } : {}),
+        grantId: grant.grantId,
+      };
+    }
+
     return {
       sessionId: row.value.sessionId,
       token,
@@ -1149,9 +1241,11 @@ const make = Effect.gen(function* () {
       client: toClientMetadata(row.value.client),
       expiresAt: row.value.expiresAt,
       subject: row.value.subject,
-      scopes: row.value.scopes,
+      scopes: effectiveScopes,
       ...(claims.aud ? { audience: claims.aud } : {}),
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+      ...(effectiveCeiling ? { runtimeModeCeiling: effectiveCeiling } : {}),
+      ...(verifiedActor ? { actor: verifiedActor } : {}),
     } satisfies VerifiedWebSocketTicket;
   });
 
@@ -1163,9 +1257,25 @@ const make = Effect.gen(function* () {
         now,
         connectedSessionIds: Array.from(connectedSessions.keys()),
       });
+      const grantsById = new Map<string, AuthSessionActor>();
+      if (Option.isSome(environmentGrantsOption)) {
+        const activeGrants = yield* environmentGrantsOption.value
+          .listActive()
+          .pipe(Effect.orElseSucceed(() => []));
+        for (const grant of activeGrants) {
+          grantsById.set(grant.grantId, {
+            userId: grant.granteeUserId,
+            displayName: grant.granteeDisplayName,
+            ...(grant.granteeEmail ? { email: grant.granteeEmail } : {}),
+            grantId: grant.grantId,
+          });
+        }
+      }
 
-      return rows.map((row) =>
-        toAuthClientSession({
+      return rows.map((row) => {
+        const portalGrantId = AuthEnvironmentGrants.grantIdFromPortalSubject(row.subject);
+        const actor = portalGrantId !== null ? grantsById.get(portalGrantId) : undefined;
+        return toAuthClientSession({
           sessionId: row.sessionId,
           subject: row.subject,
           scopes: row.scopes,
@@ -1175,8 +1285,9 @@ const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
-        }),
-      );
+          ...(actor ? { actor } : {}),
+        });
+      });
     },
     Effect.mapError((cause) => new ActiveSessionsListError({ cause })),
   );
@@ -1213,6 +1324,22 @@ const make = Effect.gen(function* () {
     const revokedAt = yield* DateTime.now;
     const revokedSessionIds = yield* authSessions
       .revokeByProofKey({ proofKeyThumbprint, revokedAt })
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
+    yield* Ref.update(connectedSessionsRef, (current) => {
+      const next = new Map(current);
+      for (const revokedSessionId of revokedSessionIds) next.delete(revokedSessionId);
+      return next;
+    });
+    yield* Effect.forEach(revokedSessionIds, emitRemoved, { discard: true });
+    return revokedSessionIds.length;
+  });
+
+  const revokeBySubject: SessionStore["Service"]["revokeBySubject"] = Effect.fn(
+    "SessionStore.revokeBySubject",
+  )(function* (subject) {
+    const revokedAt = yield* DateTime.now;
+    const revokedSessionIds = yield* authSessions
+      .revokeBySubject({ subject, revokedAt })
       .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "revoke", cause })));
     yield* Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
@@ -1356,9 +1483,14 @@ const make = Effect.gen(function* () {
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,
+    revokeBySubject,
     markConnected,
     markDisconnected,
   });
 });
 
-export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+export const layer = Layer.effect(SessionStore, make).pipe(
+  Layer.provideMerge(AuthSessions.layer),
+  Layer.provideMerge(AuthEnvironmentGrants.layer),
+  Layer.provideMerge(AuthAccessAuditLog.layer),
+);

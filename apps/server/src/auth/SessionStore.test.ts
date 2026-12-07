@@ -1,6 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -16,6 +21,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as AuthAccessAuditLog from "../persistence/AuthAccessAuditLog.ts";
+import * as AuthEnvironmentGrants from "../persistence/AuthEnvironmentGrants.ts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -570,5 +577,105 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
         expect(revokedClientWebSocket.revokedAt.epochMilliseconds).toBeGreaterThanOrEqual(0);
       }
     }).pipe(Effect.provide(layerSessionStore())),
+  );
+
+  it.effect(
+    "enforces live SQLite environment grant scopes, actor, and immediate revocation across HTTP and WebSocket sessions",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const grants = yield* AuthEnvironmentGrants.AuthEnvironmentGrantRepository;
+        const auditLog = yield* AuthAccessAuditLog.AuthAccessAuditLogRepository;
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+
+        yield* grants.upsert({
+          grantId: "grant_andres",
+          granteeUserId: "user_andres",
+          granteeEmail: "andres@neumann.dev",
+          granteeDisplayName: "Andres",
+          granteeAvatarUrl: null,
+          preset: "viewer",
+          scopes: [AuthOrchestrationReadScope],
+          runtimeModeCeiling: "approval-required",
+          expiresAt: null,
+          nowIso,
+        });
+
+        const issued = yield* sessions.issue({
+          method: "bearer-access-token",
+          subject: AuthEnvironmentGrants.portalGrantSubject("grant_andres"),
+          scopes: [AuthOrchestrationReadScope],
+          client: { label: "Andres Mac", deviceType: "desktop" },
+        });
+        const wsTicket = yield* sessions.issueWebSocketToken(issued.sessionId);
+
+        const initialVerified = yield* sessions.verify(issued.token);
+        expect(initialVerified.scopes).toEqual([AuthOrchestrationReadScope]);
+        expect(initialVerified.runtimeModeCeiling).toBe("approval-required");
+        expect(initialVerified.actor).toEqual({
+          userId: "user_andres",
+          displayName: "Andres",
+          email: "andres@neumann.dev",
+          grantId: "grant_andres",
+        });
+
+        // Live scope edit in SQLite takes effect immediately on both HTTP and WS verification.
+        yield* grants.upsert({
+          grantId: "grant_andres",
+          granteeUserId: "user_andres",
+          granteeEmail: "andres@neumann.dev",
+          granteeDisplayName: "Andres",
+          granteeAvatarUrl: null,
+          preset: "collaborator",
+          scopes: [
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+            AuthFilesystemReadScope,
+          ],
+          runtimeModeCeiling: "auto-accept-edits",
+          expiresAt: null,
+          nowIso,
+        });
+
+        const updatedHttp = yield* sessions.verify(issued.token);
+        const updatedWs = yield* sessions.verifyWebSocketToken(wsTicket.token);
+        expect(updatedHttp.scopes).toEqual([
+          AuthOrchestrationReadScope,
+          AuthOrchestrationOperateScope,
+          AuthFilesystemReadScope,
+        ]);
+        expect(updatedHttp.runtimeModeCeiling).toBe("auto-accept-edits");
+        expect(updatedWs.scopes).toEqual(updatedHttp.scopes);
+        expect(updatedWs.actor?.userId).toBe("user_andres");
+
+        // Append-only audit log records entries cleanly.
+        yield* auditLog.append({
+          occurredAt: nowIso,
+          actorUserId: "user_andres",
+          actorDisplayName: "Andres",
+          sessionId: issued.sessionId,
+          action: "thread.launch",
+          targetType: "project",
+          targetId: "proj-1",
+          summary: "Launched thread in proj-1",
+        });
+        const logPage = yield* auditLog.list({ actorUserId: "user_andres", limit: 10 });
+        expect(logPage.entries).toHaveLength(1);
+        expect(logPage.entries[0]?.action).toBe("thread.launch");
+
+        // Revoking the grant fails closed immediately and ends active sessions by subject.
+        yield* grants.revoke({ grantId: "grant_andres", revokedAt: nowIso });
+        const httpAfterGrantRevoke = yield* Effect.flip(sessions.verify(issued.token));
+        const wsAfterGrantRevoke = yield* Effect.flip(
+          sessions.verifyWebSocketToken(wsTicket.token),
+        );
+        expect(httpAfterGrantRevoke._tag).toBe("UnknownSessionTokenError");
+        expect(wsAfterGrantRevoke._tag).toBe("UnknownWebSocketSessionError");
+
+        const killed = yield* sessions.revokeBySubject(
+          AuthEnvironmentGrants.portalGrantSubject("grant_andres"),
+        );
+        expect(killed).toBe(1);
+      }).pipe(Effect.provide(layerSessionStore())),
   );
 });

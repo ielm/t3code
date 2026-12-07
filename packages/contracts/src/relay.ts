@@ -713,6 +713,141 @@ export class RelayDpopClientAuth extends HttpApiMiddleware.Service<
   security: { relayDpop: RelayDpopAuthorization },
 }) {}
 
+const RelayAdminBearerAuthorization = HttpApiSecurity.http({ scheme: "bearer" }).pipe(
+  HttpApiSecurity.annotate(
+    OpenApi.Description,
+    "Relay operator admin secret for circle and directory management.",
+  ),
+);
+
+export class RelayAdminAuth extends HttpApiMiddleware.Service<RelayAdminAuth, {}>()(
+  "RelayAdminAuth",
+  {
+    error: RelayAuthInvalidError,
+    security: { adminBearer: RelayAdminBearerAuthorization },
+  },
+) {}
+
+export const RelayCircleBadge = Schema.Struct({
+  slug: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+});
+export type RelayCircleBadge = typeof RelayCircleBadge.Type;
+
+export const RelayPersonRecord = Schema.Struct({
+  userId: TrimmedNonEmptyString,
+  displayName: TrimmedNonEmptyString,
+  primaryEmail: Schema.NullOr(TrimmedNonEmptyString),
+  avatarUrl: Schema.NullOr(TrimmedNonEmptyString),
+  circles: Schema.Array(RelayCircleBadge),
+});
+export type RelayPersonRecord = typeof RelayPersonRecord.Type;
+
+export const RelayListPeopleResponse = Schema.Struct({
+  circles: Schema.Array(RelayCircleBadge),
+  people: Schema.Array(RelayPersonRecord),
+});
+export type RelayListPeopleResponse = typeof RelayListPeopleResponse.Type;
+
+export const RelayLookupPersonByEmailRequest = Schema.Struct({
+  email: TrimmedNonEmptyString,
+});
+export type RelayLookupPersonByEmailRequest = typeof RelayLookupPersonByEmailRequest.Type;
+
+export const RelayLookupPersonByEmailResponse = Schema.Struct({
+  person: Schema.NullOr(RelayPersonRecord),
+});
+export type RelayLookupPersonByEmailResponse = typeof RelayLookupPersonByEmailResponse.Type;
+
+export const RelayAccountPreferences = Schema.Struct({
+  autoAcceptShares: Schema.Boolean,
+});
+export type RelayAccountPreferences = typeof RelayAccountPreferences.Type;
+
+export const RelayEnvironmentGrantPreset = Schema.Literals([
+  "viewer",
+  "collaborator",
+  "co-owner",
+  "custom",
+]);
+export type RelayEnvironmentGrantPreset = typeof RelayEnvironmentGrantPreset.Type;
+
+export const RelayEnvironmentGrantStatus = Schema.Literals([
+  "pending",
+  "accepted",
+  "declined",
+  "revoked",
+]);
+export type RelayEnvironmentGrantStatus = typeof RelayEnvironmentGrantStatus.Type;
+
+export const RelaySharedEnvironmentRecord = Schema.Struct({
+  grantId: TrimmedNonEmptyString,
+  environmentId: EnvironmentId,
+  label: TrimmedNonEmptyString,
+  endpoint: RelayManagedEndpoint,
+  ownerUserId: TrimmedNonEmptyString,
+  ownerDisplayName: TrimmedNonEmptyString,
+  ownerEmail: Schema.NullOr(TrimmedNonEmptyString),
+  ownerAvatarUrl: Schema.NullOr(TrimmedNonEmptyString),
+  role: RelayEnvironmentGrantPreset,
+  scopeSummary: Schema.String,
+  status: RelayEnvironmentGrantStatus,
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+  createdAt: TrimmedNonEmptyString,
+  updatedAt: TrimmedNonEmptyString,
+});
+export type RelaySharedEnvironmentRecord = typeof RelaySharedEnvironmentRecord.Type;
+
+export const RelayEnvironmentGrantSyncRequest = Schema.Struct({
+  grantId: TrimmedNonEmptyString,
+  granteeUserId: TrimmedNonEmptyString,
+  role: RelayEnvironmentGrantPreset,
+  scopeSummary: Schema.String,
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type RelayEnvironmentGrantSyncRequest = typeof RelayEnvironmentGrantSyncRequest.Type;
+
+export const RelayEnvironmentGrantSyncResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  status: RelayEnvironmentGrantStatus,
+});
+export type RelayEnvironmentGrantSyncResponse = typeof RelayEnvironmentGrantSyncResponse.Type;
+
+export const RelayEnvironmentGrantActionResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  status: RelayEnvironmentGrantStatus,
+});
+export type RelayEnvironmentGrantActionResponse = typeof RelayEnvironmentGrantActionResponse.Type;
+
+export const RelayAdminCircleRecord = Schema.Struct({
+  slug: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  members: Schema.Array(
+    Schema.Struct({
+      userId: TrimmedNonEmptyString,
+      displayName: TrimmedNonEmptyString,
+      primaryEmail: Schema.NullOr(TrimmedNonEmptyString),
+      role: TrimmedNonEmptyString,
+    }),
+  ),
+});
+export type RelayAdminCircleRecord = typeof RelayAdminCircleRecord.Type;
+
+export const RelayAdminListCirclesResponse = Schema.Struct({
+  circles: Schema.Array(RelayAdminCircleRecord),
+});
+export type RelayAdminListCirclesResponse = typeof RelayAdminListCirclesResponse.Type;
+
+export const RelayAdminCircleMemberAddRequest = Schema.Struct({
+  userId: TrimmedNonEmptyString,
+  displayName: Schema.optional(TrimmedNonEmptyString),
+  primaryEmail: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  avatarUrl: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  circleName: Schema.optional(TrimmedNonEmptyString),
+  role: Schema.optional(TrimmedNonEmptyString),
+});
+export type RelayAdminCircleMemberAddRequest = typeof RelayAdminCircleMemberAddRequest.Type;
+
 export const RelayClientEnvironmentRecord = Schema.Struct({
   environmentId: EnvironmentId,
   label: TrimmedNonEmptyString,
@@ -723,6 +858,8 @@ export type RelayClientEnvironmentRecord = typeof RelayClientEnvironmentRecord.T
 
 export const RelayListEnvironmentsResponse = Schema.Struct({
   environments: Schema.Array(RelayClientEnvironmentRecord),
+  shared: Schema.optionalKey(Schema.Array(RelaySharedEnvironmentRecord)),
+  pendingInvites: Schema.optionalKey(Schema.Array(RelaySharedEnvironmentRecord)),
 });
 export type RelayListEnvironmentsResponse = typeof RelayListEnvironmentsResponse.Type;
 
@@ -1151,6 +1288,40 @@ const RelayClientGroup = HttpApiGroup.make("client")
       success: RelayOkResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "Unlink the T3 Chat account"),
+    HttpApiEndpoint.get("listPeople", "/v1/people", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayListPeopleResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "List verified Portal users sharing at least one circle"),
+    HttpApiEndpoint.post("lookupPersonByEmail", "/v1/people/lookup", {
+      headers: RelayBearerRequestHeaders,
+      payload: RelayLookupPersonByEmailRequest,
+      success: RelayLookupPersonByEmailResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Look up a verified Portal user by exact email"),
+    HttpApiEndpoint.get("getAccountPreferences", "/v1/account/preferences", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayAccountPreferences,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Read account sharing preferences"),
+    HttpApiEndpoint.patch("updateAccountPreferences", "/v1/account/preferences", {
+      headers: RelayBearerRequestHeaders,
+      payload: RelayAccountPreferences,
+      success: RelayAccountPreferences,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Update account sharing preferences"),
+    HttpApiEndpoint.post("acceptEnvironmentGrant", "/v1/grants/:grantId/accept", {
+      headers: RelayBearerRequestHeaders,
+      params: Schema.Struct({ grantId: TrimmedNonEmptyString }),
+      success: RelayEnvironmentGrantActionResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Accept a pending environment share invite"),
+    HttpApiEndpoint.post("declineEnvironmentGrant", "/v1/grants/:grantId/decline", {
+      headers: RelayBearerRequestHeaders,
+      params: Schema.Struct({ grantId: TrimmedNonEmptyString }),
+      success: RelayEnvironmentGrantActionResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Decline a pending environment share invite"),
   )
   .annotate(OpenApi.Description, "Cloud-user environment links and registered devices.")
   .middleware(RelayClientAuth);
@@ -1284,6 +1455,24 @@ const RelayServerGroup = HttpApiGroup.make("server")
       OpenApi.Summary,
       "Deliver webhook requests held while the environment was offline now",
     ),
+    HttpApiEndpoint.post("upsertEnvironmentGrant", "/v1/environments/:environmentId/grants", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: RelayEnvironmentGrantSyncRequest,
+      success: RelayEnvironmentGrantSyncResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Publish or update a host-authoritative environment grant"),
+    HttpApiEndpoint.delete(
+      "revokeEnvironmentGrant",
+      "/v1/environments/:environmentId/grants/:grantId",
+      {
+        params: Schema.Struct({
+          environmentId: EnvironmentId,
+          grantId: TrimmedNonEmptyString,
+        }),
+        success: RelayOkResponse,
+        error: RelayAuthAndInternalErrors,
+      },
+    ).annotate(OpenApi.Summary, "Revoke a host-authoritative environment grant"),
   )
   .annotate(OpenApi.Description, "Environment-authenticated activity publication.")
   .middleware(RelayEnvironmentAuth);
@@ -1327,6 +1516,33 @@ const RelayAccountWebhooksGroup = HttpApiGroup.make("accountWebhooks")
   .add(HttpApiEndpoint.post("clerk", "/v1/webhooks/clerk"))
   .annotate(OpenApi.Description, "Receive Clerk account lifecycle events.");
 
+const RelayAdminGroup = HttpApiGroup.make("admin")
+  .add(
+    HttpApiEndpoint.get("listCircles", "/v1/admin/circles", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayAdminListCirclesResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "List all circles and members"),
+    HttpApiEndpoint.post("addCircleMember", "/v1/admin/circles/:slug/members", {
+      headers: RelayBearerRequestHeaders,
+      params: Schema.Struct({ slug: TrimmedNonEmptyString }),
+      payload: RelayAdminCircleMemberAddRequest,
+      success: RelayOkResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Add a user to a circle (creating the circle if needed)"),
+    HttpApiEndpoint.delete("removeCircleMember", "/v1/admin/circles/:slug/members/:userId", {
+      headers: RelayBearerRequestHeaders,
+      params: Schema.Struct({
+        slug: TrimmedNonEmptyString,
+        userId: TrimmedNonEmptyString,
+      }),
+      success: RelayOkResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Remove a user from a circle"),
+  )
+  .annotate(OpenApi.Description, "Operator-authenticated circle management.")
+  .middleware(RelayAdminAuth);
+
 export const RelayApi = HttpApi.make("RelayApi")
   .add(
     RelayHealthGroup,
@@ -1339,6 +1555,7 @@ export const RelayApi = HttpApi.make("RelayApi")
     RelayHooksGroup,
     RelayMobileTelemetryGroup,
     RelayAccountWebhooksGroup,
+    RelayAdminGroup,
   )
   .annotate(OpenApi.Title, "T3 Code Relay API")
   .annotate(OpenApi.Version, "1.0.0")
