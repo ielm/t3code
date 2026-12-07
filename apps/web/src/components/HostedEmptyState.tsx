@@ -1,15 +1,13 @@
 import { useAuth } from "@clerk/react";
-import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { InstallT3Commands } from "./InstallT3Commands";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
 import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
 import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
@@ -45,7 +43,7 @@ export function HostedEmptyState() {
               ) : cloudEnabled ? (
                 <T>Your agents run on your computer.</T>
               ) : (
-                <T>Your agents run on your computer. Start T3 Code there first.</T>
+                <T>Your agents run on your computer. Start Portal there first.</T>
               )}
             </EmptyDescription>
           </EmptyHeader>
@@ -56,7 +54,7 @@ export function HostedEmptyState() {
               </Button>
             ) : (
               <ol className="w-full space-y-4 text-left">
-                {cloudEnabled ? <T3ConnectSteps /> : <PairingSteps />}
+                {cloudEnabled ? <PortalConnectSteps /> : <PairingSteps />}
               </ol>
             )}
           </EmptyContent>
@@ -66,13 +64,10 @@ export function HostedEmptyState() {
   );
 }
 
-function T3ConnectSteps() {
+function PortalConnectSteps() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const loadFailed = useClerkLoadFailed();
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  // The connection runtime adds compatible computers by itself, which unmounts this screen.
-  // A checkbox adds one it left out: a computer removed on this device earlier.
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
   return (
     <>
       <SetupStep number={1}>
@@ -92,23 +87,13 @@ function T3ConnectSteps() {
         )}
       </SetupStep>
       <SetupStep number={2}>
-        <RunOnComputer command="t3 connect" />
+        <ConnectDesktopApp />
         {isSignedIn ? (
           <div className="mt-4 space-y-1.5">
             <CloudEnvironmentConnectRows
               primaryEnvironmentId={null}
               savedEnvironments={[]}
               refreshWhileEmpty
-              selection={{
-                selectedIds,
-                onChange: (environmentId, selected) =>
-                  setSelectedIds((current) => {
-                    const next = new Set(current);
-                    if (selected) next.add(environmentId);
-                    else next.delete(environmentId);
-                    return next;
-                  }),
-              }}
               empty={
                 <p className="text-xs text-muted-foreground">
                   <T>Waiting for your computer…</T>
@@ -126,7 +111,7 @@ function PairingSteps() {
   return (
     <>
       <SetupStep number={1}>
-        <RunOnComputer command="t3 pair" />
+        <ConnectDesktopApp />
       </SetupStep>
       <SetupStep number={2}>
         <Button render={<Link to="/settings/connections" />} size="sm">
@@ -152,21 +137,27 @@ function SetupStep({
   );
 }
 
-function RunOnComputer({ command }: { readonly command: string }) {
+function ConnectDesktopApp() {
   return (
-    <>
+    <div className="space-y-2">
       <p>
-        <T>Run on your computer:</T>
+        <T>Connect your computer from the Portal desktop app:</T>
       </p>
-      <InstallT3Commands command={command} className="mt-2" />
-      <a
-        className="mt-2 inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        href={DESKTOP_DOWNLOAD_URL}
-        target="_blank"
-        rel="noreferrer noopener"
-      >
-        <T>Or download the desktop app</T>
-      </a>
-    </>
+      <p className="text-xs text-muted-foreground">
+        <T>
+          Open Portal on your computer, go to Settings → Connections → Portal Connect, and link it
+          to your account (or click Reconnect if it was previously linked to another relay).
+        </T>
+      </p>
+      <div className="pt-1">
+        <Button
+          render={<a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer noopener" />}
+          size="sm"
+          variant="outline"
+        >
+          <T>Download Portal desktop app</T>
+        </Button>
+      </div>
+    </div>
   );
 }
