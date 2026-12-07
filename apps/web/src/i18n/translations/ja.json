@@ -11313,6 +11313,17 @@
     },
     " で確認してから、[更新] を選択してください。"
   ],
+  "cbb7c6cb5ec77ff7": "Portal Account",
+  "61c9d5e58cdcc108": "Reconnect Portal Connect",
+  "32a9f68d74e8fb23": ["Connected · ", ["used"], "/", ["limit"], " tunnels"],
+  "f279ba32c1b8788b": [["used"], "/", ["limit"], " tunnels"],
+  "1a75307aa466e891": "Portal Connect on",
+  "15ebfdd678ba1a83": "Portal Connect off",
+  "2fa0e2852f7ff5aa": "Portal Account menu",
+  "800728dc7da8366f": "Portal Connect & machines",
+  "930c81e6ab17fed5": "Mobile devices",
+  "a92e76612b376c95": "Account & sign-in methods",
+  "78a1a02732fc74e8": "サインアウト",
   "cf09d31e268af127": "T3 Connect を再試行",
   "6fa695d3a822bb9e": "T3 Connect にサインイン",
   "e6c774f715d65012": "リンク日は不明です",
@@ -17300,7 +17311,6 @@
   "366e370da9d8b04c": "ブラウザーを開く",
   "50c877d9fa8db3ec": "サインインリンクをコピー",
   "663df6ba60de573b": "ドキュメントを開く",
-  "78a1a02732fc74e8": "サインアウト",
   "cc3ba9e67fbfaf2b": [
     "ブラウザーでコード",
     " ",
@@ -17786,6 +17796,10 @@
   "587680cf8c576047": [["label"], " のその他の操作"],
   "72d9ee76f49fdc3f": "ルートを非表示",
   "ef20582ba8216c2d": "このデバイスから削除…",
+  "7a4d09cbf9f885d4": [
+    "This machine is still linked to an older relay. Reconnect Portal Connect above for a hosted MCP URL, or use the local URL: ",
+    ["url"]
+  ],
   "aaa7548f8f1caed4": [
     "トンネルに接続しました。この URL を ChatGPT などのホスト型エージェントに渡してください: ",
     ["url"]
@@ -17818,6 +17832,15 @@
   "2cab47bc07d1607d": "Webhook を保持しなくなりました",
   "f871334ad1caf132": "この環境がオフラインの間、T3 Connect は Webhook のリクエストを最大 24 時間保持します。",
   "286fdd2dd3d73246": "オフラインの環境へのリクエストは失敗するようになりました。すでに保持されているものは引き続き配信されます。",
+  "594f7eee30e6ae01": [
+    "This machine is still linked to ",
+    ["linked"],
+    " instead of ",
+    ["configured"],
+    ". Reconnect to move its tunnel and MCP URL to Portal Connect."
+  ],
+  "890b4857e3f228ee": "This machine is still linked to another relay. Reconnect to move its tunnel and MCP URL to Portal Connect.",
+  "c460ede217176efa": "This machine is linked to a different Portal account. Reconnect to link it to your current account.",
   "edb54d5ea6d50d9e": "T3 Connect 経由でこの環境を他のデバイスから利用できるようにするには、サインインしてください。",
   "4f96b56e5ee2e4dc": "この環境は T3 Connect から削除されました。再度リンクするにはオンにしてください。",
   "ab9e1df2e5b6ad0b": "T3 Connect はオンですが、他のデバイスからこの環境に到達できません。",
@@ -17841,6 +17864,8 @@
   "4a1e6124e121d54f": "トレース ID をコピー",
   "ffd3cdd328e21c9d": "コピー",
   "8693499e957364d1": "トンネルを追加で入手",
+  "43b6273a36bbbd78": "Reconnecting…",
+  "bdb48074a0380f63": "Reconnect to Portal Connect",
   "903d91cbbe864b52": "保存されたリモート環境はありません",
   "b7ea7dfbb8ca647c": "日",
   "eaa3e59bdbab5a0c": "月",

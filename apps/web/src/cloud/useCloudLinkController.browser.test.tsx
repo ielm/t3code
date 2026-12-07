@@ -23,6 +23,7 @@ const testState = vi.hoisted(() => ({
   snapshot: null as EnvironmentCloudLinkStateResult | null,
   renderedSnapshot: null as EnvironmentCloudLinkStateResult | null,
   relayProviderKind: null as RelayManagedEndpointProviderKind | null,
+  configuredRelayUrl: "https://relay.example.com" as string | null,
   getToken: vi.fn<() => Promise<string | null>>(),
   link: vi.fn(),
   unlink: vi.fn(),
@@ -93,6 +94,12 @@ vi.mock(import("./cloudLinkState"), async (original) => ({
 }));
 vi.mock(import("./publicConfig"), async (original) => ({
   ...(await original()),
+  resolveCloudPublicConfig: () => ({
+    clerkPublishableKey: null,
+    clerkJwtTemplate: null,
+    relayUrl: testState.configuredRelayUrl,
+    relayTracing: { tracesUrl: null, tracesDataset: null, tracesToken: null },
+  }),
   resolveRelayClerkTokenOptions: () => ({}) as never,
 }));
 
@@ -229,5 +236,34 @@ describe("useCloudLinkController", () => {
     expect(screen.controller()?.tunnelLimit).toBe(3);
     expect(screen.controller()?.operationError).toBeNull();
     expect(testState.toast).not.toHaveBeenCalled();
+  });
+
+  it("unlinks locally before re-linking when the machine is linked to a different relay", async () => {
+    using _setup = setup();
+    testState.configuredRelayUrl = "https://relay.ielm.io";
+    const staleLink: EnvironmentCloudLinkStateResult = {
+      ...linkedState,
+      relayUrl: "https://relay.t3.codes",
+      relayIssuer: "https://relay.t3.codes",
+      cloudUserId: "user_old",
+    };
+    testState.snapshot = staleLink;
+    testState.renderedSnapshot = staleLink;
+    await using screen = await mountController();
+
+    expect(screen.controller()?.relayMismatch).toEqual({
+      kind: "relay",
+      linkedRelayHost: "relay.t3.codes",
+      configuredRelayHost: "relay.ielm.io",
+    });
+    expect(screen.controller()?.managedTunnelActive).toBe(false);
+    expect(await screen.reconcile({ managedTunnel: true, publish: false })).toBe(true);
+    expect(testState.unlink).toHaveBeenCalledExactlyOnceWith({ target, clerkToken: null });
+    expect(testState.link).toHaveBeenCalledExactlyOnceWith({
+      target,
+      clerkToken: "clerk-token",
+      mode: "managed",
+    });
+    testState.configuredRelayUrl = "https://relay.example.com";
   });
 });

@@ -31,8 +31,12 @@ import {
   updateEnvironmentPreferences as updateEnvironmentPreferencesAtom,
 } from "./linkEnvironmentAtoms";
 import { readCachedCloudLinkState, useCloudLinkState } from "./cloudLinkState";
-import { resolveRelayClerkTokenOptions } from "./publicConfig";
-import { cloudChangeReplacesLink, isManagedTunnelActive } from "./t3ConnectState";
+import { resolveCloudPublicConfig, resolveRelayClerkTokenOptions } from "./publicConfig";
+import {
+  cloudChangeReplacesLink,
+  detectRelayLinkMismatch,
+  isManagedTunnelActive,
+} from "./t3ConnectState";
 
 export interface CloudLinkDesiredState {
   readonly managedTunnel: boolean;
@@ -54,7 +58,8 @@ function tunnelLimitFromLinkFailure(cause: unknown): number | null {
 }
 
 export function useCloudLinkController(environmentId: EnvironmentId | null) {
-  const { getToken, isSignedIn } = useAuth();
+  const { getToken, isSignedIn, userId } = useAuth();
+  const configuredRelayUrl = resolveCloudPublicConfig().relayUrl;
   const refreshRelayEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
@@ -101,17 +106,27 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
 
   const linkData = cloudLinkState.data;
   const linkRevoked = linkData?.linkRevoked ?? false;
-  const managedTunnelActive = linkData ? isManagedTunnelActive(linkData, relayProviderKind) : false;
+  const relayMismatch = detectRelayLinkMismatch({
+    linkState: linkData,
+    configuredRelayUrl,
+    currentUserId: userId ?? null,
+  });
+  const managedTunnelActive = linkData
+    ? isManagedTunnelActive(linkData, relayProviderKind, relayMismatch)
+    : false;
   const managedTunnelOutOfSync =
-    linkData !== null && !managedTunnelActive && isManagedTunnelActive(linkData, undefined);
+    linkData !== null &&
+    relayMismatch === null &&
+    !managedTunnelActive &&
+    isManagedTunnelActive(linkData, undefined);
   const publishAgentActivity = cloudLinkState.data?.publishAgentActivity ?? false;
   const holdWebhooksWhileOffline = cloudLinkState.data?.holdWebhooksWhileOffline ?? false;
-  const linked = !linkRevoked && (cloudLinkState.data?.linked ?? false);
+  const linked = !linkRevoked && relayMismatch === null && (cloudLinkState.data?.linked ?? false);
   const canConfigureRelay = useEnvironmentCanConfigureRelay(environmentId);
   const needsRelayConfiguration = (desired: CloudLinkDesiredState) =>
     !canConfigureRelay &&
     linkData !== null &&
-    cloudChangeReplacesLink(linkData, relayProviderKind, desired);
+    cloudChangeReplacesLink(linkData, relayProviderKind, desired, relayMismatch);
 
   const reconcileCloudState = async (desired: CloudLinkDesiredState): Promise<boolean> => {
     setOperationError(null);
@@ -153,10 +168,18 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
 
     // A failed mutation may have partially applied, so refresh server state on every exit.
     if (!wantsLink) {
-      // Unlink needs no relay token; failed token reads must still allow it.
+      const currentMismatch = detectRelayLinkMismatch({
+        linkState: readCachedCloudLinkState(target),
+        configuredRelayUrl,
+        currentUserId: userId ?? null,
+      });
+      // Unlink needs no relay token; failed token reads (or links owned by another relay) must still unlink locally.
       const unlinkResult = await unlinkEnvironment({
         target,
-        clerkToken: tokenResult._tag === "Success" ? (tokenResult.value ?? null) : null,
+        clerkToken:
+          currentMismatch === null && tokenResult._tag === "Success"
+            ? (tokenResult.value ?? null)
+            : null,
       });
       refreshManagedTunnelUsage();
       if (unlinkResult._tag === "Failure") {
@@ -188,7 +211,12 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
         reportUpdateFailure(new Error(m(msg("Sign in to T3 Connect before enabling this."))));
         return false;
       }
-      if (cloudChangeReplacesLink(currentLinkState, relayProviderKind, desired)) {
+      const currentMismatch = detectRelayLinkMismatch({
+        linkState: currentLinkState,
+        configuredRelayUrl,
+        currentUserId: userId ?? null,
+      });
+      if (cloudChangeReplacesLink(currentLinkState, relayProviderKind, desired, currentMismatch)) {
         if (!readEnvironmentCanConfigureRelay(environmentId)) {
           reportUpdateFailure(
             new Error(
@@ -200,6 +228,20 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
             ),
           );
           return false;
+        }
+        // Clear the stale relay/account link locally first so CloudLink accepts the new user/relay.
+        if (currentMismatch !== null) {
+          const resetResult = await unlinkEnvironment({
+            target,
+            clerkToken: null,
+          });
+          if (resetResult._tag === "Failure") {
+            if (!isAtomCommandInterrupted(resetResult)) {
+              reportUpdateFailure(squashAtomCommandFailure(resetResult));
+            }
+            cloudLinkState.refresh();
+            return false;
+          }
         }
         const linkResult = await linkEnvironment({
           target,
@@ -254,6 +296,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
     linkState: cloudLinkState,
     linked,
     linkRevoked,
+    relayMismatch,
     managedTunnelActive,
     managedTunnelOutOfSync,
     publishAgentActivity,

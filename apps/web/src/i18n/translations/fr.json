@@ -11918,6 +11918,17 @@
     },
     ", puis sélectionnez Actualiser."
   ],
+  "cbb7c6cb5ec77ff7": "Portal Account",
+  "61c9d5e58cdcc108": "Reconnect Portal Connect",
+  "32a9f68d74e8fb23": ["Connected · ", ["used"], "/", ["limit"], " tunnels"],
+  "f279ba32c1b8788b": [["used"], "/", ["limit"], " tunnels"],
+  "1a75307aa466e891": "Portal Connect on",
+  "15ebfdd678ba1a83": "Portal Connect off",
+  "2fa0e2852f7ff5aa": "Portal Account menu",
+  "800728dc7da8366f": "Portal Connect & machines",
+  "930c81e6ab17fed5": "Mobile devices",
+  "a92e76612b376c95": "Account & sign-in methods",
+  "78a1a02732fc74e8": "Se déconnecter",
   "cf09d31e268af127": "Réessayer T3 Connect",
   "6fa695d3a822bb9e": "Se connecter à T3 Connect",
   "e6c774f715d65012": "Date d’association indisponible",
@@ -18246,7 +18257,6 @@
   "366e370da9d8b04c": "Ouvrir le navigateur",
   "50c877d9fa8db3ec": "Copier le lien de connexion",
   "663df6ba60de573b": "Ouvrir la documentation",
-  "78a1a02732fc74e8": "Se déconnecter",
   "cc3ba9e67fbfaf2b": [
     "Saisissez le code",
     " ",
@@ -18768,6 +18778,10 @@
   "587680cf8c576047": ["Plus d’actions pour ", ["label"]],
   "72d9ee76f49fdc3f": "Masquer les routes",
   "ef20582ba8216c2d": "Retirer de cet appareil…",
+  "7a4d09cbf9f885d4": [
+    "This machine is still linked to an older relay. Reconnect Portal Connect above for a hosted MCP URL, or use the local URL: ",
+    ["url"]
+  ],
   "aaa7548f8f1caed4": [
     "Tunnel connecté. Donnez cette URL à un agent hébergé, comme ChatGPT : ",
     ["url"]
@@ -18797,6 +18811,15 @@
   "2cab47bc07d1607d": "Webhooks plus conservés",
   "f871334ad1caf132": "T3 Connect conserve les requêtes webhook jusqu’à 24 heures pendant que cet environnement est hors ligne.",
   "286fdd2dd3d73246": "Les requêtes vers un environnement hors ligne échouent désormais. Ce qui est déjà conservé est quand même livré.",
+  "594f7eee30e6ae01": [
+    "This machine is still linked to ",
+    ["linked"],
+    " instead of ",
+    ["configured"],
+    ". Reconnect to move its tunnel and MCP URL to Portal Connect."
+  ],
+  "890b4857e3f228ee": "This machine is still linked to another relay. Reconnect to move its tunnel and MCP URL to Portal Connect.",
+  "c460ede217176efa": "This machine is linked to a different Portal account. Reconnect to link it to your current account.",
   "edb54d5ea6d50d9e": "Connectez-vous pour rendre cet environnement disponible sur vos autres appareils via T3 Connect.",
   "4f96b56e5ee2e4dc": "Cet environnement a été retiré de T3 Connect. Activez-le pour l’associer à nouveau.",
   "ab9e1df2e5b6ad0b": "T3 Connect est activé, mais les autres appareils ne peuvent pas joindre cet environnement.",
@@ -18820,6 +18843,8 @@
   "4a1e6124e121d54f": "Copier l’ID de trace",
   "ffd3cdd328e21c9d": "Copier",
   "8693499e957364d1": "Obtenir plus de tunnels",
+  "43b6273a36bbbd78": "Reconnecting…",
+  "bdb48074a0380f63": "Reconnect to Portal Connect",
   "903d91cbbe864b52": "Aucun environnement distant enregistré",
   "b7ea7dfbb8ca647c": "Di",
   "eaa3e59bdbab5a0c": "Lu",

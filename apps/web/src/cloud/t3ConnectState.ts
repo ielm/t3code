@@ -3,13 +3,65 @@ import type {
   RelayManagedEndpoint,
   RelayManagedEndpointProviderKind,
 } from "@t3tools/contracts/relay";
+import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import { parseUrl } from "@t3tools/shared/url";
+
+export interface RelayLinkMismatch {
+  readonly kind: "relay" | "account";
+  readonly linkedRelayHost: string | null;
+  readonly configuredRelayHost: string | null;
+}
+
+/**
+ * Detects when an environment is still linked to a different relay (for example,
+ * upstream `relay.t3.codes` after migrating to self-hosted `relay.ielm.io`) or
+ * a different account than the one currently signed in.
+ */
+export function detectRelayLinkMismatch(input: {
+  readonly linkState: EnvironmentCloudLinkStateResult | null;
+  readonly configuredRelayUrl: string | null;
+  readonly currentUserId?: string | null;
+}): RelayLinkMismatch | null {
+  const { linkState, configuredRelayUrl, currentUserId } = input;
+  if (!linkState || !linkState.linked || linkState.linkRevoked === true) {
+    return null;
+  }
+  const normalizedConfigured = configuredRelayUrl
+    ? normalizeSecureRelayUrl(configuredRelayUrl)
+    : null;
+  const normalizedLinked = linkState.relayUrl
+    ? normalizeSecureRelayUrl(linkState.relayUrl)
+    : linkState.relayIssuer
+      ? normalizeSecureRelayUrl(linkState.relayIssuer)
+      : null;
+  const linkedRelayHost = normalizedLinked ? (parseUrl(normalizedLinked)?.hostname ?? null) : null;
+  const configuredRelayHost = normalizedConfigured
+    ? (parseUrl(normalizedConfigured)?.hostname ?? null)
+    : null;
+  if (normalizedConfigured && normalizedLinked && normalizedConfigured !== normalizedLinked) {
+    return {
+      kind: "relay",
+      linkedRelayHost,
+      configuredRelayHost,
+    };
+  }
+  if (currentUserId && linkState.cloudUserId && linkState.cloudUserId !== currentUserId) {
+    return {
+      kind: "account",
+      linkedRelayHost,
+      configuredRelayHost,
+    };
+  }
+  return null;
+}
 
 // Require managed discovery: stale tunnel config after a publish-only switch causes endpoint_provider_not_managed.
 export function isManagedTunnelActive(
   linkState: EnvironmentCloudLinkStateResult,
   relayProviderKind: RelayManagedEndpointProviderKind | undefined,
+  relayMismatch: RelayLinkMismatch | null = null,
 ) {
+  if (relayMismatch !== null) return false;
   const localManagedTunnel = linkState.managedTunnelActive ?? linkState.linked;
   return (
     linkState.linkRevoked !== true &&
@@ -26,12 +78,14 @@ export function cloudChangeReplacesLink(
   linkState: EnvironmentCloudLinkStateResult,
   relayProviderKind: RelayManagedEndpointProviderKind | undefined,
   desired: { readonly managedTunnel: boolean; readonly publish: boolean },
+  relayMismatch: RelayLinkMismatch | null = null,
 ) {
   return (
     (desired.managedTunnel || desired.publish) &&
     (!linkState.linked ||
       linkState.linkRevoked === true ||
-      isManagedTunnelActive(linkState, relayProviderKind) !== desired.managedTunnel)
+      relayMismatch !== null ||
+      isManagedTunnelActive(linkState, relayProviderKind, relayMismatch) !== desired.managedTunnel)
   );
 }
 

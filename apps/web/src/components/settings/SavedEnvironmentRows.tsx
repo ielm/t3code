@@ -49,17 +49,18 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Button, InlineButton } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import {
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
-import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { hasCloudPublicConfig, resolveCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectTurnOn } from "~/cloud/useT3ConnectTurnOn";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
-import { t3ConnectMcpUrl } from "~/cloud/t3ConnectState";
+import { detectRelayLinkMismatch, t3ConnectMcpUrl } from "~/cloud/t3ConnectState";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
@@ -501,11 +502,18 @@ export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: Connectio
   const setting = useSearchableSetting();
   const gt = useGT();
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
-  const tunnelMcpUrl = t3ConnectMcpUrl({
-    thisMachine: true,
-    tunnelHostname: cloudLink.data?.tunnelHostname,
-    relayEndpoint: undefined,
+  const relayMismatch = detectRelayLinkMismatch({
+    linkState: cloudLink.data,
+    configuredRelayUrl: resolveCloudPublicConfig().relayUrl,
   });
+  const tunnelMcpUrl =
+    relayMismatch !== null
+      ? null
+      : t3ConnectMcpUrl({
+          thisMachine: true,
+          tunnelHostname: cloudLink.data?.tunnelHostname,
+          relayEndpoint: undefined,
+        });
   const mcpUrl = tunnelMcpUrl ?? localEnvironmentMcpUrl({ entry });
   if (mcpUrl === null) return null;
   const tunnelAvailable = tunnelMcpUrl !== null;
@@ -515,15 +523,17 @@ export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: Connectio
     <SettingsRow
       {...setting("mcp-url")}
       description={
-        tunnelReachability?.status === "reachable"
-          ? gt`Tunnel connected. Give this URL to a hosted agent, such as ChatGPT: ${{ url: mcpUrl }}`
-          : tunnelReachability?.status === "unreachable"
-            ? gt`T3 Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: ${{ url: mcpUrl }}`
-            : tunnelAvailable
-              ? gt`Give this URL to a hosted agent, such as ChatGPT: ${{ url: mcpUrl }}`
-              : loopback
-                ? gt`Give this URL to an agent running on this machine: ${{ url: mcpUrl }}`
-                : gt`Give this URL to an agent that can reach this environment: ${{ url: mcpUrl }}`
+        relayMismatch !== null
+          ? gt`This machine is still linked to an older relay. Reconnect Portal Connect above for a hosted MCP URL, or use the local URL: ${{ url: mcpUrl }}`
+          : tunnelReachability?.status === "reachable"
+            ? gt`Tunnel connected. Give this URL to a hosted agent, such as ChatGPT: ${{ url: mcpUrl }}`
+            : tunnelReachability?.status === "unreachable"
+              ? gt`T3 Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: ${{ url: mcpUrl }}`
+              : tunnelAvailable
+                ? gt`Give this URL to a hosted agent, such as ChatGPT: ${{ url: mcpUrl }}`
+                : loopback
+                  ? gt`Give this URL to an agent running on this machine: ${{ url: mcpUrl }}`
+                  : gt`Give this URL to an agent that can reach this environment: ${{ url: mcpUrl }}`
       }
       control={
         <Button size="sm" variant="outline" onClick={() => copyMcpUrl(mcpUrl, { url: mcpUrl })}>
@@ -640,6 +650,7 @@ function ConfiguredCloudLinkRow({
     isSignedIn,
     linkState: cloudLinkState,
     linkRevoked,
+    relayMismatch,
     managedTunnelActive,
     managedTunnelOutOfSync,
     publishAgentActivity,
@@ -782,6 +793,15 @@ function ConfiguredCloudLinkRow({
     setIsUpdatingPreference(false);
   };
 
+  const mismatchDescription =
+    relayMismatch === null
+      ? null
+      : relayMismatch.kind === "relay"
+        ? relayMismatch.linkedRelayHost && relayMismatch.configuredRelayHost
+          ? gt`This machine is still linked to ${{ linked: relayMismatch.linkedRelayHost }} instead of ${{ configured: relayMismatch.configuredRelayHost }}. Reconnect to move its tunnel and MCP URL to Portal Connect.`
+          : gt`This machine is still linked to another relay. Reconnect to move its tunnel and MCP URL to Portal Connect.`
+        : gt`This machine is linked to a different Portal account. Reconnect to link it to your current account.`;
+
   return (
     <>
       {showSwitch ? (
@@ -792,23 +812,41 @@ function ConfiguredCloudLinkRow({
               ? connectDenial
               : signedOut
                 ? gt`Sign in to make this environment available to your other devices through T3 Connect.`
-                : linkRevoked
-                  ? gt`This environment was removed from T3 Connect. Turn it on to link it again.`
-                  : managedTunnelActive
-                    ? reachability?.status === "unreachable"
-                      ? gt`T3 Connect is on, but other devices cannot reach this environment.`
-                      : reachability?.status === "reachable"
-                        ? gt`This environment is available to your other devices through T3 Connect.`
-                        : gt`T3 Connect is on. Reachability has not been checked yet.`
-                    : managedTunnelOutOfSync
-                      ? gt`T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.`
-                      : gt`Make this environment available to your other devices through T3 Connect.`
+                : mismatchDescription !== null
+                  ? mismatchDescription
+                  : linkRevoked
+                    ? gt`This environment was removed from T3 Connect. Turn it on to link it again.`
+                    : managedTunnelActive
+                      ? reachability?.status === "unreachable"
+                        ? gt`T3 Connect is on, but other devices cannot reach this environment.`
+                        : reachability?.status === "reachable"
+                          ? gt`This environment is available to your other devices through T3 Connect.`
+                          : gt`T3 Connect is on. Reachability has not been checked yet.`
+                      : managedTunnelOutOfSync
+                        ? gt`T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.`
+                        : gt`Make this environment available to your other devices through T3 Connect.`
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}
           control={
             signedOut ? (
               signInButton
+            ) : relayMismatch !== null ? (
+              <Button
+                size="sm"
+                variant="default"
+                disabled={switchDisabled || tunnelNeedsConfigure}
+                onClick={() => void updateManagedTunnel(true)}
+              >
+                {isUpdating ? (
+                  <>
+                    <Spinner size="sm" />
+                    <T>Reconnecting…</T>
+                  </>
+                ) : (
+                  <T>Reconnect to Portal Connect</T>
+                )}
+              </Button>
             ) : (
               <CloudLinkSwitch
                 checked={managedTunnelActive}

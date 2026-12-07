@@ -31,8 +31,9 @@ const T3_CONNECT_ACCOUNT_PAGES = [
 ] as const;
 
 export type T3ConnectAccountPageUrl = (typeof T3_CONNECT_ACCOUNT_PAGES)[number]["url"];
+type PortalAccountProfileTarget = T3ConnectAccountPageUrl | "account";
 
-export function useVisibleT3ConnectAccountPages() {
+function useVisibleT3ConnectAccountPages() {
   const t3Chat = useManagedRelayT3ChatLink();
   const showT3Chat = t3Chat.data?.available === true;
   return showT3Chat
@@ -44,7 +45,7 @@ type PortalTargets = Readonly<Record<string, HTMLDivElement | undefined>>;
 
 /** Keep portals rendered while the modal can open; Clerk owns the custom-page DOM nodes. */
 export function useT3ConnectAccountPage(): {
-  readonly open: ((page?: T3ConnectAccountPageUrl) => void) | null;
+  readonly open: ((page?: PortalAccountProfileTarget) => void) | null;
   readonly portals: ReactNode;
 } {
   const clerk = useClerk();
@@ -53,19 +54,24 @@ export function useT3ConnectAccountPage(): {
   const visiblePages = useVisibleT3ConnectAccountPages();
   const [targets, setTargets] = useState<PortalTargets>({});
 
-  const open = (page: T3ConnectAccountPageUrl = "t3-connect") => {
-    const resolvedPage = visiblePages.some((entry) => entry.url === page) ? page : "t3-connect";
+  const open = (page: PortalAccountProfileTarget = "t3-connect") => {
+    const resolvedPage =
+      page === "account"
+        ? null
+        : visiblePages.some((entry) => entry.url === page)
+          ? page
+          : "t3-connect";
     const setTarget = (key: string, element: HTMLDivElement | undefined) =>
       setTargets((current) => ({ ...current, [key]: element }));
     clerk.openUserProfile({
-      __experimental_startPath: `/${resolvedPage}`,
-      customPages: visiblePages.map((page) => ({
-        label: m(page.label),
-        url: page.url,
-        mount: (element: HTMLDivElement) => setTarget(`content:${page.url}`, element),
-        unmount: () => setTarget(`content:${page.url}`, undefined),
-        mountIcon: (element: HTMLDivElement) => setTarget(`icon:${page.url}`, element),
-        unmountIcon: () => setTarget(`icon:${page.url}`, undefined),
+      ...(resolvedPage === null ? {} : { __experimental_startPath: `/${resolvedPage}` }),
+      customPages: visiblePages.map((entry) => ({
+        label: m(entry.label),
+        url: entry.url,
+        mount: (element: HTMLDivElement) => setTarget(`content:${entry.url}`, element),
+        unmount: () => setTarget(`content:${entry.url}`, undefined),
+        mountIcon: (element: HTMLDivElement) => setTarget(`icon:${entry.url}`, element),
+        unmountIcon: () => setTarget(`icon:${entry.url}`, undefined),
       })),
     });
   };

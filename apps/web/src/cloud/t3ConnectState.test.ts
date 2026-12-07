@@ -1,7 +1,11 @@
 import type { EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { cloudChangeReplacesLink } from "./t3ConnectState";
+import {
+  cloudChangeReplacesLink,
+  detectRelayLinkMismatch,
+  isManagedTunnelActive,
+} from "./t3ConnectState";
 
 function linkState(input: {
   readonly linked: boolean;
@@ -60,5 +64,61 @@ describe("cloudChangeReplacesLink", () => {
     expect(
       cloudChangeReplacesLink(linkState(state), undefined, { managedTunnel: tunnel, publish }),
     ).toBe(expected);
+  });
+
+  it("replaces a link when the stored relay differs from the configured relay", () => {
+    const stale = {
+      ...linkState({ linked: true, tunnel: true }),
+      relayUrl: "https://relay.t3.codes",
+      cloudUserId: "user_old",
+    };
+    const mismatch = detectRelayLinkMismatch({
+      linkState: stale,
+      configuredRelayUrl: "https://relay.ielm.io",
+      currentUserId: "user_new",
+    });
+    expect(mismatch).toEqual({
+      kind: "relay",
+      linkedRelayHost: "relay.t3.codes",
+      configuredRelayHost: "relay.ielm.io",
+    });
+    expect(isManagedTunnelActive(stale, undefined, mismatch)).toBe(false);
+    expect(
+      cloudChangeReplacesLink(stale, undefined, { managedTunnel: true, publish: true }, mismatch),
+    ).toBe(true);
+  });
+
+  it("detects an account mismatch on the same relay", () => {
+    const otherAccount = {
+      ...linkState({ linked: true, tunnel: true }),
+      relayUrl: "https://relay.ielm.io",
+      cloudUserId: "user_other",
+    };
+    expect(
+      detectRelayLinkMismatch({
+        linkState: otherAccount,
+        configuredRelayUrl: "https://relay.ielm.io",
+        currentUserId: "user_current",
+      }),
+    ).toEqual({
+      kind: "account",
+      linkedRelayHost: "relay.ielm.io",
+      configuredRelayHost: "relay.ielm.io",
+    });
+  });
+
+  it("returns null when relay and account match", () => {
+    const matching = {
+      ...linkState({ linked: true, tunnel: true }),
+      relayUrl: "https://relay.ielm.io/",
+      cloudUserId: "user_current",
+    };
+    expect(
+      detectRelayLinkMismatch({
+        linkState: matching,
+        configuredRelayUrl: "https://relay.ielm.io",
+        currentUserId: "user_current",
+      }),
+    ).toBeNull();
   });
 });

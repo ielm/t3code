@@ -14,15 +14,20 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { Image } from "expo-image";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
+import { use, type ComponentProps, type ReactNode } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { RowPressable } from "../../components/ui/RowPressable";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { useManagedRelayEnvironments } from "../cloud/managedRelayState";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -110,29 +115,114 @@ interface SettingsListSection {
   readonly rows: readonly SettingsListRow[];
 }
 
+function accountInitials(name: string | null, email: string | null): string {
+  const source = (name ?? email ?? "P").trim();
+  const parts = source.split(/\s+/u).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const managedEnvironments = useManagedRelayEnvironments();
+  const primaryEmail =
+    user?.primaryEmailAddress?.emailAddress ?? user?.emailAddresses?.[0]?.emailAddress ?? null;
+  const fullName =
+    user?.fullName?.trim() ||
+    [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim() ||
+    user?.username?.trim() ||
+    primaryEmail?.split("@")[0] ||
+    gt`Portal Account`;
+  const imageUrl = user?.hasImage && user.imageUrl ? user.imageUrl : null;
+  const initials = accountInitials(fullName, primaryEmail);
+  const linkedMachinesCount =
+    managedEnvironments.data?.filter(
+      (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
+    ).length ?? null;
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
       ? gt`Sign in`
-      : (user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`);
+      : (primaryEmail ?? gt`Signed in`);
+  const signedInCard =
+    isLoaded && isSignedIn ? (
+      <View collapsable={false} className="overflow-hidden rounded-[26px] bg-grouped-card">
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`${{ name: fullName }}, Portal Account`}
+          onPress={() => navigation.navigate("SettingsAuth")}
+          className="flex-row items-center gap-3.5 px-4 py-3.5"
+        >
+          <View collapsable={false} className="relative">
+            {imageUrl ? (
+              <Image
+                source={{ uri: imageUrl }}
+                style={{ width: 46, height: 46, borderRadius: 23 }}
+              />
+            ) : (
+              <View
+                collapsable={false}
+                className="h-[46px] w-[46px] items-center justify-center rounded-full bg-subtle"
+              >
+                <Text className="text-base font-t3-bold text-foreground">{initials}</Text>
+              </View>
+            )}
+            <View
+              collapsable={false}
+              className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-grouped-card ${
+                linkedMachinesCount !== null && linkedMachinesCount > 0
+                  ? "bg-success"
+                  : "bg-foreground-muted"
+              }`}
+            />
+          </View>
+          <View collapsable={false} className="min-w-0 flex-1 gap-0.5">
+            <Text className="text-base font-t3-bold text-foreground" numberOfLines={1}>
+              {fullName}
+            </Text>
+            {primaryEmail ? (
+              <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+                {primaryEmail}
+              </Text>
+            ) : null}
+            <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+              {linkedMachinesCount !== null && linkedMachinesCount > 0
+                ? gt`Portal Connect · ${{ count: linkedMachinesCount }} linked`
+                : gt`Portal Account`}
+            </Text>
+          </View>
+          <SymbolView
+            name="chevron.right"
+            size={13}
+            tintColorClassName="accent-icon-muted"
+            weight="semibold"
+          />
+        </RowPressable>
+      </View>
+    ) : null;
 
   return (
     <SettingsList
+      accountHeader={signedInCard}
       connections={[
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          label: gt`T3 Account`,
-          value: accountLabel,
-          disabled: !isLoaded,
-          onPress: () => navigation.navigate("SettingsAuth"),
-        },
+        ...(!isLoaded || !isSignedIn
+          ? [
+              {
+                id: "account",
+                icon: "person.crop.circle" as const,
+                label: gt`T3 Account`,
+                value: accountLabel,
+                disabled: !isLoaded,
+                onPress: () => navigation.navigate("SettingsAuth"),
+              },
+            ]
+          : []),
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
         {
           id: "SettingsNotifications",
@@ -166,7 +256,10 @@ function environmentsRow(label: string, count: number): SettingsListRow {
   };
 }
 
-function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+function SettingsList(props: {
+  readonly accountHeader?: ReactNode;
+  readonly connections: readonly SettingsListRow[];
+}) {
   const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
@@ -203,6 +296,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
               : Math.max(Math.max(insets.bottom, 18) + 18, workspace?.bottomClearance ?? 0),
         }}
       >
+        {query.trim() === "" ? props.accountHeader : null}
         {sections.length ? (
           sections.map((section, index) => (
             <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
