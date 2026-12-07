@@ -330,11 +330,15 @@ function AboutVersionSection() {
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
   const buttonTooltip = updateState ? getDesktopUpdateButtonTooltip(updateState, messages) : null;
   const buttonDisabled =
-    action === "none"
+    isUpdateActionPending ||
+    (action === "none"
       ? !canCheckForUpdate(updateState)
-      : isDesktopUpdateButtonDisabled(updateState);
+      : isDesktopUpdateButtonDisabled(updateState));
 
-  const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
+  const actionLabel: Record<string, string> = {
+    download: gt`Download`,
+    install: isUpdateActionPending ? gt`Installing…` : gt`Install`,
+  };
   const statusLabel: Record<string, string> = {
     checking: gt`Checking…`,
     downloading: gt`Downloading…`,

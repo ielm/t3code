@@ -1,7 +1,12 @@
+import {
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -291,7 +296,22 @@ const startLocalBackend = Effect.gen(function* () {
   if (yield* Ref.get(state.quitting)) {
     return false;
   }
-  if (settings.wslOnly === true && settings.wslBackendEnabled === true) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const runtimeDir = environment.path.join(environment.baseDir, "runtime");
+  const isPostUpdateRestart = yield* Effect.all([
+    fileSystem
+      .exists(environment.path.join(runtimeDir, DESKTOP_UPDATE_RESTART_MARKER_FILE))
+      .pipe(Effect.orElseSucceed(() => false)),
+    fileSystem
+      .exists(environment.path.join(runtimeDir, DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE))
+      .pipe(Effect.orElseSucceed(() => false)),
+  ]).pipe(Effect.map(([restartMarker, inProgressMarker]) => restartMarker || inProgressMarker));
+  if (isPostUpdateRestart) {
+    yield* desktopWindow.showUpdatingSplash({
+      title: `Updating ${environment.displayName}`,
+      detail: `Starting ${environment.appVersion}…`,
+    });
+  } else if (settings.wslOnly === true && settings.wslBackendEnabled === true) {
     yield* desktopWindow.showConnectingSplash;
   }
   yield* primaryBackend.start;

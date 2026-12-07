@@ -7,7 +7,13 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
-import { AppImageUpdater, autoUpdater, DebUpdater } from "electron-updater";
+import { AppImageUpdater, autoUpdater, DebUpdater, MacUpdater } from "electron-updater";
+
+import {
+  tryInstallMacUpdateFast,
+  type MacFastUpdaterInternals,
+  type MacInstallPhase,
+} from "./MacFastUpdater.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -197,6 +203,7 @@ export class ElectronUpdater extends Context.Service<
     readonly quitAndInstall: (options: {
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
+      readonly onPhase?: (phase: MacInstallPhase) => void;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -275,6 +282,7 @@ export const make = ElectronUpdater.of({
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
     isSilent,
     isForceRunAfter,
+    onPhase,
   }) {
     return Effect.suspend(() => {
       const channel = autoUpdater.channel;
@@ -283,6 +291,43 @@ export const make = ElectronUpdater.of({
         const updater = autoUpdater as unknown as DebUpdaterInternals;
         return Effect.tryPromise({
           try: () => installDebInBackground(updater, isSilent, isForceRunAfter),
+          catch: (cause) =>
+            new ElectronUpdaterQuitAndInstallError({
+              channel,
+              isSilent,
+              isForceRunAfter,
+              cause,
+            }),
+        });
+      }
+      if (autoUpdater instanceof MacUpdater) {
+        const updater = autoUpdater as unknown as MacFastUpdaterInternals & {
+          readonly app: {
+            readonly isPackaged: boolean;
+            readonly quit: () => void;
+            readonly app?: { readonly exit?: (exitCode: number) => void };
+          };
+          readonly nativeUpdater: { readonly emit: (event: string) => boolean };
+        };
+        return Effect.tryPromise({
+          try: async () => {
+            const result = await tryInstallMacUpdateFast({
+              updater,
+              host: {
+                isPackaged: updater.app.isPackaged,
+                quit: () => updater.app.quit(),
+                exit: (exitCode) => updater.app.app?.exit?.(exitCode),
+                emitBeforeQuitForUpdate: () => {
+                  updater.nativeUpdater.emit("before-quit-for-update");
+                },
+              },
+              isForceRunAfter,
+              ...(onPhase ? { onPhase } : {}),
+            });
+            if (result.mode === "fallback") {
+              autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+            }
+          },
           catch: (cause) =>
             new ElectronUpdaterQuitAndInstallError({
               channel,

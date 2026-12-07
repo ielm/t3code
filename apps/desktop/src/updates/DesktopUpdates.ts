@@ -40,6 +40,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
@@ -396,6 +397,7 @@ export const make = Effect.gen(function* () {
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
@@ -892,6 +894,7 @@ export const make = Effect.gen(function* () {
       removeUpdateRestartMarker,
       removeUpdateInProgressMarker,
       removeInstallRecord,
+      desktopWindow.dismissUpdatingSplash,
     ],
     { discard: true },
   );
@@ -907,6 +910,7 @@ export const make = Effect.gen(function* () {
     if (!ownsRecovery) return;
 
     yield* Ref.set(desktopState.quitting, false);
+    yield* desktopWindow.dismissUpdatingSplash;
     yield* removeUpdateRestartMarker;
     yield* removeUpdateInProgressMarker;
     yield* removeInstallRecord;
@@ -975,6 +979,12 @@ export const make = Effect.gen(function* () {
           yield* writeUpdateInProgressMarker;
           const { downloadedVersion } = yield* Ref.get(updateStateRef);
           if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
+          const splashTitle = `Updating ${environment.displayName}`;
+          const versionSuffix = downloadedVersion !== null ? ` ${downloadedVersion}` : "";
+          yield* desktopWindow.showUpdatingSplash({
+            title: splashTitle,
+            detail: `Preparing${versionSuffix}…`,
+          });
           // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
           const instances = yield* pool.list;
           // stop clears desiredRunning, so retain the recovery set beforehand.
@@ -994,9 +1004,20 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
+          const splashContext = yield* Effect.context<never>();
+          const updateSplash = (detail: string) => {
+            void Effect.runForkWith(splashContext)(
+              desktopWindow.showUpdatingSplash({ title: splashTitle, detail }),
+            );
+          };
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
             isForceRunAfter: true,
+            onPhase: (phase) => {
+              if (phase === "extracting") updateSplash(`Preparing${versionSuffix}…`);
+              else if (phase === "verifying") updateSplash("Verifying update…");
+              else updateSplash(`Restarting ${environment.displayName}…`);
+            },
           });
           return { accepted: true, completed: false, failed: false };
         }).pipe(
@@ -1065,6 +1086,7 @@ export const make = Effect.gen(function* () {
     const retainsExpectedDownload =
       retainedVersion !== null &&
       (expectedVersion === undefined || retainedVersion === expectedVersion);
+    let splashShownEarly = false;
     // A cache cleaner can delete the archive; Squirrel.Mac would then fail every install attempt.
     if (retainsExpectedDownload && (yield* downloadedFileMissing)) {
       yield* logUpdaterWarning("the downloaded update file is gone; downloading it again", {
@@ -1083,39 +1105,50 @@ export const make = Effect.gen(function* () {
       if (expectedVersion !== undefined) {
         installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
       }
-    } else if (
+    } else if (retainsExpectedDownload) {
+      yield* desktopWindow.showUpdatingSplash({
+        title: `Updating ${environment.displayName}`,
+        detail: `Preparing ${retainedVersion}…`,
+      });
+      splashShownEarly = true;
       // A download can be hours old: a release published since replaces it before restarting.
-      retainsExpectedDownload &&
-      (yield* checkForUpdates(
-        "install",
-        "acquire",
-        retained.channel !== desktopUpdateChannelOf(environment.appVersion),
-      )) &&
-      (yield* Ref.get(updateStateRef)).status === "available"
-    ) {
-      const refreshed = yield* Ref.get(updateStateRef);
-      // electron-updater compares a stale feed with the running build, not the retained download.
       if (
-        refreshed.availableVersion === null ||
-        compareSemverVersions(refreshed.availableVersion, retainedVersion) <= 0
+        (yield* checkForUpdates(
+          "install",
+          "acquire",
+          retained.channel !== desktopUpdateChannelOf(environment.appVersion),
+        )) &&
+        (yield* Ref.get(updateStateRef)).status === "available"
       ) {
-        yield* setState(retained);
-      } else {
-        const download = yield* downloadAvailableUpdate(false);
-        if (!download.completed) {
-          return {
-            accepted: download.accepted,
-            completed: false,
-            failed: download.accepted,
-            state: yield* Ref.get(updateStateRef),
-          };
-        }
-        if (expectedVersion !== undefined) {
-          installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
+        const refreshed = yield* Ref.get(updateStateRef);
+        // electron-updater compares a stale feed with the running build, not the retained download.
+        if (
+          refreshed.availableVersion === null ||
+          compareSemverVersions(refreshed.availableVersion, retainedVersion) <= 0
+        ) {
+          yield* setState(retained);
+        } else {
+          yield* desktopWindow.dismissUpdatingSplash;
+          splashShownEarly = false;
+          const download = yield* downloadAvailableUpdate(false);
+          if (!download.completed) {
+            return {
+              accepted: download.accepted,
+              completed: false,
+              failed: download.accepted,
+              state: yield* Ref.get(updateStateRef),
+            };
+          }
+          if (expectedVersion !== undefined) {
+            installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
+          }
         }
       }
     }
     const result = yield* installDownloadedUpdate(installVersion);
+    if (splashShownEarly && (!result.accepted || result.failed)) {
+      yield* desktopWindow.dismissUpdatingSplash;
+    }
     return {
       accepted: result.accepted,
       completed: result.completed,

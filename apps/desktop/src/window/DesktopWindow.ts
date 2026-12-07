@@ -138,6 +138,11 @@ export class DesktopWindow extends Context.Service<
     readonly activate: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
     readonly showConnectingSplash: Effect.Effect<void>;
+    readonly showUpdatingSplash: (options: {
+      readonly title: string;
+      readonly detail: string;
+    }) => Effect.Effect<void>;
+    readonly dismissUpdatingSplash: Effect.Effect<void>;
     readonly handleBackendReady: (httpBaseUrl: URL) => Effect.Effect<void, DesktopWindowError>;
     readonly handleBackendNotReady: Effect.Effect<void>;
     readonly flushMainWindowBounds: Effect.Effect<void>;
@@ -268,6 +273,32 @@ export function resolveInitialMainWindowBounds(
     return persistedBounds;
   }
   return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
+}
+
+function escapeSplashHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function buildUpdatingSplashDataUrl(
+  shouldUseDarkColors: boolean,
+  title: string,
+  detail: string,
+): string {
+  const background = shouldUseDarkColors ? "#111113" : "#ffffff";
+  const border = shouldUseDarkColors ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)";
+  const titleColor = shouldUseDarkColors ? "#f4f4f5" : "#18181b";
+  const detailColor = shouldUseDarkColors ? "#a1a1aa" : "#71717a";
+  const accent = shouldUseDarkColors ? "#f4f4f5" : "#18181b";
+  const track = shouldUseDarkColors ? "rgba(244,244,245,0.16)" : "rgba(24,24,27,0.14)";
+  const safeTitle = escapeSplashHtml(title);
+  const safeDetail = escapeSplashHtml(detail);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;height:100%}body{background:${background};box-sizing:border-box;border:1px solid ${border};font-family:system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;-webkit-user-select:none;user-select:none;-webkit-app-region:drag}.spinner{width:24px;height:24px;border:2.5px solid ${track};border-top-color:${accent};border-radius:50%;animation:spin .8s linear infinite}.copy{display:flex;flex-direction:column;gap:5px}.title{font-size:14px;font-weight:600;color:${titleColor};letter-spacing:-0.01em}.detail{font-size:12.5px;color:${detailColor}}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><div class="spinner"></div><div class="copy"><div class="title">${safeTitle}</div><div class="detail">${safeDetail}</div></div></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
 function buildConnectingSplashDataUrl(
@@ -413,6 +444,9 @@ export const make = Effect.gen(function* () {
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+  const updatingSplashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(
+    Option.none(),
+  );
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
@@ -424,11 +458,19 @@ export const make = Effect.gen(function* () {
   let flushMainWindowBounds: Effect.Effect<void> = Effect.void;
   let remoteRequestHeaderOwner: Electron.BrowserWindow | null = null;
 
+  const dismissUpdatingSplash = Effect.gen(function* () {
+    const splash = yield* Ref.getAndSet(updatingSplashWindowRef, Option.none());
+    if (Option.isSome(splash) && !splash.value.isDestroyed()) {
+      splash.value.close();
+    }
+  });
+
   const dismissConnectingSplash = Effect.gen(function* () {
     const splash = yield* Ref.getAndSet(splashWindowRef, Option.none());
     if (Option.isSome(splash) && !splash.value.isDestroyed()) {
       splash.value.close();
     }
+    yield* dismissUpdatingSplash;
   });
 
   // Electron's first-window fallback can select the unregistered connecting splash; exclude it so main creation retries.
@@ -1217,6 +1259,66 @@ export const make = Effect.gen(function* () {
     Effect.withSpan("desktop.window.showConnectingSplash"),
   );
 
+  const showUpdatingSplash = Effect.fn("desktop.window.showUpdatingSplash")(function* (options: {
+    readonly title: string;
+    readonly detail: string;
+  }) {
+    yield* Effect.gen(function* () {
+      const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
+      const url = buildUpdatingSplashDataUrl(shouldUseDarkColors, options.title, options.detail);
+      const existing = yield* Ref.get(updatingSplashWindowRef);
+      if (Option.isSome(existing) && !existing.value.isDestroyed()) {
+        yield* Effect.promise(() => existing.value.loadURL(url).catch(() => undefined));
+        if (!existing.value.isDestroyed() && !existing.value.isVisible()) {
+          existing.value.show();
+        }
+        return;
+      }
+
+      const splash = yield* electronWindow.create(
+        {
+          width: 360,
+          height: 184,
+          resizable: false,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          frame: false,
+          center: true,
+          alwaysOnTop: true,
+          show: false,
+          skipTaskbar: false,
+          backgroundColor: shouldUseDarkColors ? "#111113" : "#ffffff",
+          title: options.title,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+        { auxiliary: true },
+      );
+      yield* Ref.set(updatingSplashWindowRef, Option.some(splash));
+      splash.once("closed", () => {
+        runFork(Ref.set(updatingSplashWindowRef, Option.none()));
+      });
+      splash.once("ready-to-show", () => {
+        if (!splash.isDestroyed()) {
+          splash.show();
+        }
+      });
+      yield* Effect.promise(() => splash.loadURL(url).catch(() => undefined));
+      yield* logWindowInfo("updating splash shown", {
+        title: options.title,
+        detail: options.detail,
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        logWindowWarning("failed to show updating splash", { message: error.message }),
+      ),
+    );
+  });
+
   const dispatchRendererEvent = Effect.fn("desktop.window.dispatchRendererEvent")(function* (
     channel: string,
     payload: unknown,
@@ -1276,6 +1378,8 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.withSpan("desktop.window.activate")),
     createMainIfBackendReady,
     showConnectingSplash,
+    showUpdatingSplash,
+    dismissUpdatingSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
       backendHasStarted = true;
       yield* Ref.set(backendReadyRef, true);
