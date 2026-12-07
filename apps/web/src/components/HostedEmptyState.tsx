@@ -1,11 +1,15 @@
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";
-import { CheckIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { CheckIcon, DownloadIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
-import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import {
+  hasCloudPublicConfig,
+  resolveCloudPublicConfig,
+  resolveRelayClerkTokenOptions,
+} from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
@@ -87,7 +91,7 @@ function PortalConnectSteps() {
         )}
       </SetupStep>
       <SetupStep number={2}>
-        <ConnectDesktopApp />
+        <ConnectDesktopApp isSignedIn={Boolean(isSignedIn)} />
         {isSignedIn ? (
           <div className="mt-4 space-y-1.5">
             <CloudEnvironmentConnectRows
@@ -111,7 +115,7 @@ function PairingSteps() {
   return (
     <>
       <SetupStep number={1}>
-        <ConnectDesktopApp />
+        <ConnectDesktopApp isSignedIn={false} />
       </SetupStep>
       <SetupStep number={2}>
         <Button render={<Link to="/settings/connections" />} size="sm">
@@ -137,7 +141,105 @@ function SetupStep({
   );
 }
 
-function ConnectDesktopApp() {
+interface ReleaseDownloadEntry {
+  readonly arch: string;
+  readonly label: string;
+  readonly filename: string;
+  readonly size: number;
+  readonly url: string;
+}
+
+interface ReleaseDownloadLinksResponse {
+  readonly version: string;
+  readonly downloads: ReadonlyArray<ReleaseDownloadEntry>;
+}
+
+function AuthenticatedDesktopDownloads() {
+  const { getToken } = useAuth();
+  const [downloadingArch, setDownloadingArch] = useState<"arm64" | "x64" | null>(null);
+  const [errorKind, setErrorKind] = useState<"unavailable" | "failed" | null>(null);
+
+  const handleDownload = async (arch: "arm64" | "x64") => {
+    const relayUrl = resolveCloudPublicConfig().relayUrl;
+    if (!relayUrl) {
+      setErrorKind("unavailable");
+      return;
+    }
+    setDownloadingArch(arch);
+    setErrorKind(null);
+    try {
+      const token = await getToken(resolveRelayClerkTokenOptions());
+      if (!token) {
+        setErrorKind("failed");
+        return;
+      }
+      const response = await fetch(`${relayUrl.replace(/\/+$/u, "")}/v1/releases/download-links`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (response.status === 404) {
+        setErrorKind("unavailable");
+        return;
+      }
+      if (!response.ok) {
+        setErrorKind("failed");
+        return;
+      }
+      const payload = (await response.json()) as ReleaseDownloadLinksResponse;
+      const entry =
+        payload.downloads.find((item) => item.arch === arch) ?? payload.downloads[0] ?? null;
+      if (!entry?.url) {
+        setErrorKind("unavailable");
+        return;
+      }
+      window.location.assign(entry.url);
+    } catch {
+      setErrorKind("failed");
+    } finally {
+      setDownloadingArch(null);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5 pt-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={downloadingArch !== null}
+          onClick={() => void handleDownload("arm64")}
+        >
+          <DownloadIcon className="size-3.5" />
+          {downloadingArch === "arm64" ? (
+            <T>Preparing download…</T>
+          ) : (
+            <T>Download Portal (Apple Silicon)</T>
+          )}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={downloadingArch !== null}
+          onClick={() => void handleDownload("x64")}
+        >
+          {downloadingArch === "x64" ? <T>Preparing download…</T> : <T>Intel Mac</T>}
+        </Button>
+      </div>
+      {errorKind === "unavailable" ? (
+        <p className="text-xs text-muted-foreground">
+          <T>Desktop installer is not published yet. Try again shortly.</T>
+        </p>
+      ) : errorKind === "failed" ? (
+        <p className="text-xs text-destructive">
+          <T>Could not start download. Please try again.</T>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ConnectDesktopApp({ isSignedIn }: { readonly isSignedIn: boolean }) {
+  const cloudEnabled = hasCloudPublicConfig();
   return (
     <div className="space-y-2">
       <p>
@@ -145,19 +247,29 @@ function ConnectDesktopApp() {
       </p>
       <p className="text-xs text-muted-foreground">
         <T>
-          Open Portal on your computer, go to Settings → Connections → Portal Connect, and link it
-          to your account (or click Reconnect if it was previously linked to another relay).
+          Open Portal on your computer, go to Settings → Sharing &amp; access, and link it to your
+          account (or click Reconnect if it was previously linked to another relay).
         </T>
       </p>
-      <div className="pt-1">
-        <Button
-          render={<a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer noopener" />}
-          size="sm"
-          variant="outline"
-        >
-          <T>Download Portal desktop app</T>
-        </Button>
-      </div>
+      {cloudEnabled ? (
+        isSignedIn ? (
+          <AuthenticatedDesktopDownloads />
+        ) : (
+          <p className="pt-1 text-xs text-muted-foreground">
+            <T>Sign in above to download the Portal desktop app.</T>
+          </p>
+        )
+      ) : (
+        <div className="pt-1">
+          <Button
+            render={<a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer noopener" />}
+            size="sm"
+            variant="outline"
+          >
+            <T>Download Portal desktop app</T>
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

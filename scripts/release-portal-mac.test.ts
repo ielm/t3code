@@ -7,11 +7,14 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   computeFileSha512AndSize,
   expandHomePath,
+  formatPortalChangelog,
   parsePortalReleaseEnv,
   PORTAL_T3_CONNECT_PUBLIC_DEFAULTS,
   refreshManifestChecksums,
   resolveDeveloperIdIdentity,
   resolvePortalT3ConnectEnv,
+  resolvePreviousPortalTag,
+  selectStaleReleaseKeys,
   validateReleaseVersion,
 } from "./release-portal-mac.ts";
 
@@ -61,7 +64,7 @@ describe("release-portal-mac", () => {
     if (!("missing" in parsed)) {
       expect(parsed.cscName).toBe("Example Signer (TEAM123456)");
       expect(parsed.appleApiKeyPath).toBe("/Users/tester/.config/portal/AuthKey.p8");
-      expect(parsed.updateRepository).toBe("ielm/t3code");
+      expect(parsed.updateRepository).toBe("neumann-research/portal");
     }
 
     const incomplete = parsePortalReleaseEnv("CSC_NAME=Example\n");
@@ -129,4 +132,35 @@ describe("release-portal-mac", () => {
       });
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it("resolves previous Portal tag, formats changelog bullets, and prunes stale R2 releases", () => {
+    expect(
+      resolvePreviousPortalTag(
+        ["v0.1.13", "v0.1.14000", "v0.1.14001", "v0.1.14002-nightly.20261207.1"],
+        "0.1.14001",
+      ),
+    ).toBe("v0.1.14000");
+
+    expect(
+      formatPortalChangelog([
+        { hash: "abc1234", subject: "fix(desktop): pre-stage macOS updates" },
+        { hash: "def5678", subject: "feat(relay): serve private R2 releases" },
+        { hash: "ghi9012", subject: "fix(desktop): pre-stage macOS updates" },
+      ]),
+    ).toBe("- fix(desktop): pre-stage macOS updates\n- feat(relay): serve private R2 releases");
+
+    expect(
+      selectStaleReleaseKeys(
+        [
+          "latest-mac.yml",
+          "latest-downloads.json",
+          "Portal-0.1.14000-arm64.dmg",
+          "Portal-0.1.14001-arm64.dmg",
+          "Portal-0.1.14002-arm64.dmg",
+          "Portal-0.1.14003-arm64.dmg",
+        ],
+        2,
+      ),
+    ).toEqual(["Portal-0.1.14000-arm64.dmg", "Portal-0.1.14001-arm64.dmg"]);
+  });
 });

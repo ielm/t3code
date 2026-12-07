@@ -70,6 +70,12 @@ const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
 
+declare const __T3CODE_BUILD_UPDATE_FEED_TOKEN__: string | undefined;
+const BUILD_UPDATE_FEED_TOKEN =
+  typeof __T3CODE_BUILD_UPDATE_FEED_TOKEN__ === "undefined"
+    ? ""
+    : __T3CODE_BUILD_UPDATE_FEED_TOKEN__.trim();
+
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
 
 interface DesktopPreparedUpdateInstallResult extends DesktopUpdateActionResult {
@@ -1435,6 +1441,12 @@ export const make = Effect.gen(function* () {
           provider: "generic",
           url: policy.feedUrl,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      } else if (
+        Option.isSome(appUpdateYmlConfig) &&
+        appUpdateYmlConfig.value.provider === "generic" &&
+        BUILD_UPDATE_FEED_TOKEN.length > 0
+      ) {
+        yield* electronUpdater.addAuthHeader(`Bearer ${BUILD_UPDATE_FEED_TOKEN}`);
       }
 
       const settings = yield* desktopSettings.get;

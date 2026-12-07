@@ -76,10 +76,45 @@ export function parseUpdateManifest(
   let releaseDate: string | null = null;
   let inFiles = false;
   let currentFile: MutableUpdateManifestFile | null = null;
+  let blockScalar: {
+    key: string;
+    indent: number | null;
+    lines: string[];
+    chomp: "clip" | "strip";
+  } | null = null;
+
+  const flushBlockScalar = () => {
+    if (blockScalar === null) return;
+    while (blockScalar.lines.length > 0 && blockScalar.lines.at(-1) === "") {
+      blockScalar.lines.pop();
+    }
+    const text = blockScalar.lines.join("\n");
+    extras[blockScalar.key] = blockScalar.chomp === "strip" ? text : text;
+    blockScalar = null;
+  };
 
   for (const [index, rawLine] of lines.entries()) {
     const lineNumber = index + 1;
     const line = rawLine.trimEnd();
+
+    if (blockScalar !== null) {
+      if (line.length === 0) {
+        blockScalar.lines.push("");
+        continue;
+      }
+      const indentMatch = line.match(/^( +)/);
+      const leadingSpaces = indentMatch?.[1]?.length ?? 0;
+      if (
+        leadingSpaces > 0 &&
+        (blockScalar.indent === null || leadingSpaces >= blockScalar.indent)
+      ) {
+        blockScalar.indent ??= leadingSpaces;
+        blockScalar.lines.push(line.slice(blockScalar.indent));
+        continue;
+      }
+      flushBlockScalar();
+    }
+
     if (line.length === 0) continue;
 
     const fileUrlMatch = line.match(/^  - url:\s*(.+)$/);
@@ -133,6 +168,17 @@ export function parseUpdateManifest(
     }
 
     const [, key, rawValue] = topLevelMatch;
+    const trimmedRawValue = rawValue.trim();
+    if (trimmedRawValue === "|" || trimmedRawValue === "|-") {
+      blockScalar = {
+        key,
+        indent: null,
+        lines: [],
+        chomp: trimmedRawValue === "|-" ? "strip" : "clip",
+      };
+      continue;
+    }
+
     const value = parseScalarValue(rawValue);
 
     if (key === "version") {
@@ -161,6 +207,8 @@ export function parseUpdateManifest(
 
     extras[key] = value;
   }
+
+  flushBlockScalar();
 
   const finalized = parseFileRecord(currentFile, sourcePath, lines.length, platformLabel);
   if (finalized) files.push(finalized);
@@ -268,7 +316,14 @@ export function serializeUpdateManifest(
         `Cannot serialize ${options.platformLabel} update manifest: missing value for '${key}'.`,
       );
     }
-    lines.push(`${key}: ${serializeScalarValue(value)}`);
+    if (typeof value === "string" && value.includes("\n")) {
+      lines.push(`${key}: |-`);
+      for (const noteLine of value.split(/\r?\n/u)) {
+        lines.push(noteLine.length > 0 ? `  ${noteLine}` : "");
+      }
+    } else {
+      lines.push(`${key}: ${serializeScalarValue(value)}`);
+    }
   }
 
   lines.push(`releaseDate: ${quoteYamlString(manifest.releaseDate)}`);

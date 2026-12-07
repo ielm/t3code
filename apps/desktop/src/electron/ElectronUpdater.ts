@@ -190,6 +190,7 @@ export class ElectronUpdater extends Context.Service<
   ElectronUpdater,
   {
     readonly setFeedURL: (options: ElectronUpdaterFeedUrl) => Effect.Effect<void>;
+    readonly addAuthHeader: (token: string) => Effect.Effect<void>;
     readonly setAutoDownload: (value: boolean) => Effect.Effect<void>;
     readonly setAutoInstallOnAppQuit: (value: boolean) => Effect.Effect<void>;
     readonly setChannel: (channel: string) => Effect.Effect<void>;
@@ -217,6 +218,12 @@ export const make = ElectronUpdater.of({
   setFeedURL: Effect.fn("ElectronUpdater.setFeedURL")(function (options) {
     return Effect.suspend(() => {
       autoUpdater.setFeedURL(options);
+      return Effect.void;
+    });
+  }),
+  addAuthHeader: Effect.fn("ElectronUpdater.addAuthHeader")(function (token) {
+    return Effect.suspend(() => {
+      autoUpdater.addAuthHeader(token);
       return Effect.void;
     });
   }),

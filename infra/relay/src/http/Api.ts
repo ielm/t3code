@@ -90,6 +90,7 @@ import * as MobileRegistrations from "../agentActivity/MobileRegistrations.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
 import { withSpanAttributes } from "../observability.ts";
 import { isRelayHookPath, redactRelayHookUrl } from "../hooks/HookForwarder.ts";
+import { isRelayReleasePath, redactRelayReleaseUrl } from "../releases/PortalReleases.ts";
 import * as RelayDb from "../db.ts";
 
 // Delegated IDs exceed the router's default 100-character limit; match the environment server.
@@ -180,6 +181,8 @@ export const layerDocsRedirectRoute = HttpRouter.add(
 const RELAY_REQUEST_DEADLINE_MS = 9_000;
 /** Allow body reading, upstream wait, and inbox hold; an API-sized deadline would drop held webhooks. */
 const RELAY_HOOK_REQUEST_DEADLINE_MS = 25_000;
+/** Large release artifact uploads and R2 range streams need more time than JSON API calls. */
+const RELAY_RELEASE_REQUEST_DEADLINE_MS = 120_000;
 
 const relayRequestDeadline = <E, R>(
   httpEffect: Effect.Effect<
@@ -241,6 +244,7 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const isHook = isRelayHookPath(request.url);
+  const isRelease = isRelayReleasePath(request.url);
   // The span sees a copy of the request without the caller's address or user agent: the edge
   // location above is enough to tell where users are. Hook URLs carry a secret token, so their
   // copy is redacted too, and a webhook sender's trace context is dropped so it cannot pick the
@@ -253,15 +257,24 @@ const traceRelayHttpRequest = Effect.fnUntraced(function* <E, R>(
         (name) => name.toLowerCase() === "user-agent" || (isHook && SENDER_TRACE_HEADER.test(name)),
       ),
     ),
-    ...(isHook ? { url: redactRelayHookUrl(request.url) } : {}),
+    ...(isHook
+      ? { url: redactRelayHookUrl(request.url) }
+      : isRelease
+        ? { url: redactRelayReleaseUrl(request.url) }
+        : {}),
   });
+  const deadlineMs = isHook
+    ? RELAY_HOOK_REQUEST_DEADLINE_MS
+    : isRelease
+      ? RELAY_RELEASE_REQUEST_DEADLINE_MS
+      : RELAY_REQUEST_DEADLINE_MS;
   return yield* HttpMiddleware.tracer(
     annotateRelayEdgeLocation.pipe(
       Effect.andThen(appendRelayTraceContextResponseHeader),
       Effect.andThen(
         relayRequestDeadline(
           httpEffect.pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request)),
-          isHook ? RELAY_HOOK_REQUEST_DEADLINE_MS : RELAY_REQUEST_DEADLINE_MS,
+          deadlineMs,
         ),
       ),
     ),

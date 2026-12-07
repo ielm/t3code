@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - Release tooling hashes stapled DMGs and parses env files via Node built-ins.
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Release tooling hashes stapled DMGs, parses env files, and streams multipart uploads via Node fetch.
 
 import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodeUtil from "node:util";
 
 import { statFile } from "@electron/asar";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -27,12 +30,18 @@ import {
 } from "./merge-update-manifests.ts";
 import type { UpdateManifest } from "./lib/update-manifest.ts";
 
-const DEFAULT_UPDATE_REPOSITORY = "ielm/t3code";
+const DEFAULT_UPDATE_REPOSITORY = "neumann-research/portal";
+const DEFAULT_UPDATE_FEED_URL = "https://relay.ielm.io/v1/releases/feed";
 const DEFAULT_ENV_FILE = "~/.config/portal/release.env";
+const DEFAULT_RELAY_ENV_FILE = "~/.config/portal/relay.env";
 const EXPECTED_BUNDLE_ID = "com.ielm.portal";
 const EXPECTED_PRODUCT_NAME = "Portal";
 const MAC_ARCHES = ["arm64", "x64"] as const;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+const RELEASE_ASSET_VERSION_PATTERN = /^Portal-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-/u;
+const MULTIPART_THRESHOLD_BYTES = 25 * 1024 * 1024;
+const MULTIPART_CHUNK_BYTES = 40 * 1024 * 1024;
+const DEFAULT_RETAINED_RELEASES = 5;
 export const PORTAL_T3_CONNECT_PUBLIC_DEFAULTS = {
   T3CODE_CLERK_PUBLISHABLE_KEY: "pk_live_Y2xlcmsuaWVsbS5pbyQ",
   T3CODE_CLERK_JWT_TEMPLATE: "t3-relay",
@@ -86,6 +95,64 @@ export interface PortalMacSigningEnv {
   readonly appleApiKeyId: string;
   readonly appleApiIssuer: string;
   readonly updateRepository: string;
+  readonly updateFeedUrl?: string | undefined;
+  readonly updateFeedToken?: string | undefined;
+  readonly relayAdminSecret?: string | undefined;
+}
+
+export function resolvePreviousPortalTag(
+  tags: ReadonlyArray<string>,
+  currentVersion: string,
+): string | null {
+  const candidates: Array<{ readonly tag: string; readonly version: string }> = [];
+  for (const rawTag of tags) {
+    const tag = rawTag.trim();
+    if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(tag)) continue;
+    const version = tag.slice(1);
+    if (
+      version.includes("-nightly.") ||
+      version.includes("-preview.") ||
+      version.includes("-pr.")
+    ) {
+      continue;
+    }
+    if (compareSemverVersions(version, currentVersion) < 0) {
+      candidates.push({ tag, version });
+    }
+  }
+  candidates.sort((left, right) => compareSemverVersions(right.version, left.version));
+  return candidates[0]?.tag ?? null;
+}
+
+export function formatPortalChangelog(
+  commits: ReadonlyArray<{ readonly hash: string; readonly subject: string }>,
+): string {
+  const seen = new Set<string>();
+  const bullets: string[] = [];
+  for (const commit of commits) {
+    const subject = commit.subject.trim();
+    if (!subject || seen.has(subject)) continue;
+    seen.add(subject);
+    bullets.push(`- ${subject}`);
+  }
+  return bullets.length > 0 ? bullets.join("\n") : "- Maintenance and stability improvements";
+}
+
+export function selectStaleReleaseKeys(
+  keys: ReadonlyArray<string>,
+  keepVersions = DEFAULT_RETAINED_RELEASES,
+): ReadonlyArray<string> {
+  const versions = new Set<string>();
+  for (const key of keys) {
+    const match = RELEASE_ASSET_VERSION_PATTERN.exec(key);
+    if (match?.[1]) versions.add(match[1]);
+  }
+  const ordered = [...versions].toSorted((left, right) => compareSemverVersions(right, left));
+  const retained = new Set(ordered.slice(0, Math.max(1, keepVersions)));
+  return keys.filter((key) => {
+    const match = RELEASE_ASSET_VERSION_PATTERN.exec(key);
+    return match?.[1] !== undefined && !retained.has(match[1]);
+  });
 }
 
 export function resolvePortalT3ConnectEnv(
@@ -139,6 +206,11 @@ export function parsePortalReleaseEnv(
     return { missing };
   }
 
+  const updateFeedToken = read("T3CODE_DESKTOP_UPDATE_FEED_TOKEN") || undefined;
+  const explicitFeedUrl = read("T3CODE_DESKTOP_UPDATE_FEED_URL") || undefined;
+  const updateFeedUrl = explicitFeedUrl ?? (updateFeedToken ? DEFAULT_UPDATE_FEED_URL : undefined);
+  const relayAdminSecret = read("RELAY_ADMIN_SECRET") || undefined;
+
   return {
     cscName: read("CSC_NAME"),
     appleTeamId: read("T3CODE_APPLE_TEAM_ID"),
@@ -146,6 +218,9 @@ export function parsePortalReleaseEnv(
     appleApiKeyId: read("APPLE_API_KEY_ID"),
     appleApiIssuer: read("APPLE_API_ISSUER"),
     updateRepository: read("T3CODE_DESKTOP_UPDATE_REPOSITORY") || DEFAULT_UPDATE_REPOSITORY,
+    ...(updateFeedUrl ? { updateFeedUrl } : {}),
+    ...(updateFeedToken ? { updateFeedToken } : {}),
+    ...(relayAdminSecret ? { relayAdminSecret } : {}),
   };
 }
 
@@ -289,6 +364,7 @@ export const refreshManifestChecksums = Effect.fn("releasePortalMac.refreshManif
 
 const loadSigningEnv = Effect.fn("releasePortalMac.loadSigningEnv")(function* (
   envFilePath: string,
+  relayEnvFilePath: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const resolvedEnvPath = expandHomePath(envFilePath);
@@ -319,7 +395,35 @@ const loadSigningEnv = Effect.fn("releasePortalMac.loadSigningEnv")(function* (
       message: `No valid Developer ID Application identity matching CSC_NAME was found in the keychain.`,
     });
   }
-  return { ...parsed, signingIdentity } as const;
+
+  const envOverrides = yield* Config.all({
+    relayAdminSecret: Config.option(Config.String("RELAY_ADMIN_SECRET")),
+    updateFeedToken: Config.option(Config.String("T3CODE_DESKTOP_UPDATE_FEED_TOKEN")),
+    updateFeedUrl: Config.option(Config.String("T3CODE_DESKTOP_UPDATE_FEED_URL")),
+  }).pipe(Effect.orDie);
+
+  let relayAdminSecret =
+    parsed.relayAdminSecret ?? Option.getOrUndefined(envOverrides.relayAdminSecret)?.trim();
+  let updateFeedToken =
+    parsed.updateFeedToken ?? Option.getOrUndefined(envOverrides.updateFeedToken)?.trim();
+  const resolvedRelayEnvPath = expandHomePath(relayEnvFilePath);
+  if ((!relayAdminSecret || !updateFeedToken) && (yield* fs.exists(resolvedRelayEnvPath))) {
+    const relayParsed = NodeUtil.parseEnv(yield* fs.readFileString(resolvedRelayEnvPath));
+    relayAdminSecret ||= relayParsed.RELAY_ADMIN_SECRET?.trim() || undefined;
+    updateFeedToken ||= relayParsed.PORTAL_RELEASES_FEED_TOKEN?.trim() || undefined;
+  }
+  const updateFeedUrl =
+    parsed.updateFeedUrl ??
+    Option.getOrUndefined(envOverrides.updateFeedUrl)?.trim() ??
+    (updateFeedToken ? DEFAULT_UPDATE_FEED_URL : undefined);
+
+  return {
+    ...parsed,
+    ...(updateFeedUrl ? { updateFeedUrl } : {}),
+    ...(updateFeedToken ? { updateFeedToken } : {}),
+    ...(relayAdminSecret ? { relayAdminSecret } : {}),
+    signingIdentity,
+  } as const;
 });
 
 const signNotarizeAndVerifyDmg = Effect.fn("releasePortalMac.signNotarizeAndVerifyDmg")(
@@ -498,6 +602,12 @@ const buildMacArchitecture = Effect.fn("releasePortalMac.buildMacArchitecture")(
     APPLE_API_KEY_ID: input.signing.appleApiKeyId,
     APPLE_API_ISSUER: input.signing.appleApiIssuer,
     T3CODE_DESKTOP_UPDATE_REPOSITORY: input.signing.updateRepository,
+    ...(input.signing.updateFeedUrl
+      ? { T3CODE_DESKTOP_UPDATE_FEED_URL: input.signing.updateFeedUrl }
+      : {}),
+    ...(input.signing.updateFeedToken
+      ? { T3CODE_DESKTOP_UPDATE_FEED_TOKEN: input.signing.updateFeedToken }
+      : {}),
     // Avoid spawning the staged x64 binary under Rosetta on Apple Silicon hosts (triggers macOS Rosetta alerts).
     T3CODE_SKIP_ROSETTA_COMPILE_CACHE: "true",
     // Keep temp paths outside hidden `.t3` directories that can trip asar unpack globs.
@@ -577,10 +687,279 @@ const buildMacArchitecture = Effect.fn("releasePortalMac.buildMacArchitecture")(
   } as const;
 });
 
+const resolveReleaseChangelog = Effect.fn("releasePortalMac.resolveReleaseChangelog")(
+  function* (input: {
+    readonly repoRoot: string;
+    readonly version: string;
+    readonly notes: string | undefined;
+    readonly notesFile: string | undefined;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    if (input.notesFile) {
+      const content = (yield* fs.readFileString(expandHomePath(input.notesFile))).trim();
+      if (content) return content;
+    }
+    if (input.notes?.trim()) {
+      return input.notes.trim();
+    }
+    const tagsResult = yield* runCapturedCommand(
+      ChildProcess.make("git", ["tag", "--list", "v*"], { cwd: input.repoRoot }),
+    );
+    const previousTag =
+      tagsResult.exitCode === 0
+        ? resolvePreviousPortalTag(tagsResult.stdout.split(/\r?\n/u), input.version)
+        : null;
+    const rangeArgs = previousTag ? [`${previousTag}..HEAD`] : ["-n", "15", "HEAD"];
+    const logResult = yield* runCapturedCommand(
+      ChildProcess.make("git", ["log", "--no-merges", "--format=%h%x09%s", ...rangeArgs], {
+        cwd: input.repoRoot,
+      }),
+    );
+    const commits =
+      logResult.exitCode === 0
+        ? logResult.stdout
+            .split(/\r?\n/u)
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line) => {
+              const [hash = "", ...rest] = line.split("\t");
+              return { hash, subject: rest.join("\t") };
+            })
+        : [];
+    return formatPortalChangelog(commits);
+  },
+);
+
+async function fetchRelayAdminJson<T>(input: {
+  readonly url: string;
+  readonly method: string;
+  readonly adminSecret: string;
+  readonly body?: Uint8Array | string;
+  readonly jsonBody?: unknown;
+  readonly contentType?: string;
+}): Promise<T> {
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${input.adminSecret}`,
+  };
+  let body: BodyInit | undefined;
+  if (input.jsonBody !== undefined) {
+    headers["content-type"] = "application/json";
+    body = JSON.stringify(input.jsonBody);
+  } else if (input.body !== undefined) {
+    if (input.contentType) {
+      headers["content-type"] = input.contentType;
+    }
+    body = typeof input.body === "string" ? input.body : Buffer.from(input.body);
+  }
+  const response = await fetch(input.url, {
+    method: input.method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} from ${input.method} ${input.url}: ${text}`);
+  }
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+async function uploadMultipartPartsToRelay(input: {
+  readonly base: string;
+  readonly adminSecret: string;
+  readonly key: string;
+  readonly uploadId: string;
+  readonly filePath: string;
+  readonly size: number;
+  readonly totalParts: number;
+}): Promise<ReadonlyArray<{ readonly partNumber: number; readonly etag: string }>> {
+  const handle = await NodeFSP.open(input.filePath, "r");
+  const parts: Array<{ readonly partNumber: number; readonly etag: string }> = [];
+  try {
+    let offset = 0;
+    let partNumber = 1;
+    while (offset < input.size) {
+      const chunkLen = Math.min(MULTIPART_CHUNK_BYTES, input.size - offset);
+      const buffer = new Uint8Array(chunkLen);
+      let readTotal = 0;
+      while (readTotal < chunkLen) {
+        const { bytesRead } = await handle.read(
+          buffer,
+          readTotal,
+          chunkLen - readTotal,
+          offset + readTotal,
+        );
+        if (bytesRead === 0) break;
+        readTotal += bytesRead;
+      }
+      const slice = readTotal === chunkLen ? buffer : buffer.subarray(0, readTotal);
+      const url = `${input.base}/v1/releases/admin/multipart/part?key=${encodeURIComponent(input.key)}&uploadId=${encodeURIComponent(input.uploadId)}&partNumber=${partNumber}`;
+      const uploaded = await fetchRelayAdminJson<{
+        readonly partNumber: number;
+        readonly etag: string;
+      }>({
+        url,
+        method: "PUT",
+        adminSecret: input.adminSecret,
+        contentType: "application/octet-stream",
+        body: slice,
+      });
+      parts.push(uploaded);
+      offset += readTotal;
+      partNumber += 1;
+    }
+  } finally {
+    await handle.close();
+  }
+  return parts;
+}
+
+function encodePrettyJson(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+const relayAdminFetchJson = Effect.fn("releasePortalMac.relayAdminFetchJson")(function* <T>(input: {
+  readonly url: string;
+  readonly method: string;
+  readonly adminSecret: string;
+  readonly body?: Uint8Array | string;
+  readonly jsonBody?: unknown;
+  readonly contentType?: string;
+}) {
+  return yield* Effect.tryPromise({
+    try: () => fetchRelayAdminJson<T>(input),
+    catch: (cause) =>
+      new PortalReleaseConfigError({
+        message: `Relay release upload failed (${input.method} ${input.url}): ${String(cause)}`,
+      }),
+  });
+});
+
+const uploadFileToRelayR2 = Effect.fn("releasePortalMac.uploadFileToRelayR2")(function* (input: {
+  readonly relayUrl: string;
+  readonly adminSecret: string;
+  readonly filePath: string;
+}) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const key = path.basename(input.filePath);
+  const stat = yield* fs.stat(input.filePath);
+  const size = Number(stat.size);
+  const base = input.relayUrl.replace(/\/+$/u, "");
+
+  if (size <= MULTIPART_THRESHOLD_BYTES) {
+    yield* Effect.log(
+      `[portal-mac] Uploading ${key} (${(size / (1024 * 1024)).toFixed(2)} MB) to R2...`,
+    );
+    const bytes = yield* fs.readFile(input.filePath);
+    yield* relayAdminFetchJson({
+      url: `${base}/v1/releases/admin/objects/${encodeURIComponent(key)}`,
+      method: "PUT",
+      adminSecret: input.adminSecret,
+      body: bytes,
+    });
+    return;
+  }
+
+  const totalParts = Math.ceil(size / MULTIPART_CHUNK_BYTES);
+  yield* Effect.log(
+    `[portal-mac] Multipart uploading ${key} (${(size / (1024 * 1024)).toFixed(2)} MB, ${totalParts} parts) to R2...`,
+  );
+  const created = yield* relayAdminFetchJson<{ readonly key: string; readonly uploadId: string }>({
+    url: `${base}/v1/releases/admin/multipart/create`,
+    method: "POST",
+    adminSecret: input.adminSecret,
+    jsonBody: { key },
+  });
+
+  const parts = yield* Effect.tryPromise({
+    try: () =>
+      uploadMultipartPartsToRelay({
+        base,
+        adminSecret: input.adminSecret,
+        key,
+        uploadId: created.uploadId,
+        filePath: input.filePath,
+        size,
+        totalParts,
+      }),
+    catch: (cause) =>
+      new PortalReleaseConfigError({
+        message: `Multipart upload failed for ${key}: ${String(cause)}`,
+      }),
+  }).pipe(
+    Effect.tapError(() =>
+      relayAdminFetchJson({
+        url: `${base}/v1/releases/admin/multipart/abort`,
+        method: "POST",
+        adminSecret: input.adminSecret,
+        jsonBody: { key, uploadId: created.uploadId },
+      }).pipe(Effect.ignore),
+    ),
+  );
+
+  yield* relayAdminFetchJson({
+    url: `${base}/v1/releases/admin/multipart/complete`,
+    method: "POST",
+    adminSecret: input.adminSecret,
+    jsonBody: { key, uploadId: created.uploadId, parts },
+  });
+});
+
+const publishReleaseToRelayR2 = Effect.fn("releasePortalMac.publishReleaseToRelayR2")(
+  function* (input: {
+    readonly relayUrl: string;
+    readonly adminSecret: string;
+    readonly binaryPaths: ReadonlyArray<string>;
+    readonly manifestPaths: ReadonlyArray<string>;
+    readonly keepVersions: number;
+  }) {
+    // Upload binaries & blockmaps first so manifests never point at missing objects.
+    for (const filePath of [...input.binaryPaths, ...input.manifestPaths]) {
+      yield* uploadFileToRelayR2({
+        relayUrl: input.relayUrl,
+        adminSecret: input.adminSecret,
+        filePath,
+      });
+    }
+
+    const base = input.relayUrl.replace(/\/+$/u, "");
+    const listed = yield* relayAdminFetchJson<{
+      readonly objects: ReadonlyArray<{ readonly key: string }>;
+    }>({
+      url: `${base}/v1/releases/admin/objects`,
+      method: "GET",
+      adminSecret: input.adminSecret,
+    });
+    const staleKeys = selectStaleReleaseKeys(
+      listed.objects.map((entry) => entry.key),
+      input.keepVersions,
+    );
+    for (const staleKey of staleKeys) {
+      yield* Effect.log(`[portal-mac] Pruning old R2 release asset ${staleKey}...`);
+      yield* relayAdminFetchJson({
+        url: `${base}/v1/releases/admin/objects/${encodeURIComponent(staleKey)}`,
+        method: "DELETE",
+        adminSecret: input.adminSecret,
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(`[portal-mac] Could not prune ${staleKey}: ${error.message}`),
+        ),
+      );
+    }
+  },
+);
+
 const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
   readonly version: string;
   readonly envFile: string;
+  readonly relayEnvFile: string;
   readonly outputDir: string | undefined;
+  readonly notes: string | undefined;
+  readonly notesFile: string | undefined;
+  readonly gitRemote: string;
+  readonly bridgeGithubRepo: string | undefined;
+  readonly bridgeGitRemote: string | undefined;
+  readonly keepVersions: number;
   readonly dryRun: boolean;
   readonly skipBuild: boolean;
   readonly verbose: boolean;
@@ -592,37 +971,58 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
   const validatedVersion = validateReleaseVersion(input.version);
   if (!validatedVersion) {
     return yield* new PortalReleaseConfigError({
-      message: `Invalid release version '${input.version}'. Expected semver like 0.1.13001.`,
+      message: `Invalid release version '${input.version}'. Expected semver like 0.1.14001.`,
     });
   }
 
-  const signing = yield* loadSigningEnv(input.envFile);
+  const signing = yield* loadSigningEnv(input.envFile, input.relayEnvFile);
+  const t3ConnectEnv = resolvePortalT3ConnectEnv(process.env);
   const outputDir = path.resolve(
     repoRoot,
     input.outputDir ?? path.join("release", "portal", validatedVersion),
   );
   const tagName = `v${validatedVersion}`;
+  const usePrivateR2 = Boolean(signing.updateFeedUrl && signing.updateFeedToken);
 
-  if (!input.dryRun) {
+  if (!input.dryRun && usePrivateR2 && !signing.relayAdminSecret) {
+    return yield* new PortalReleaseConfigError({
+      message: `RELAY_ADMIN_SECRET is required to upload releases to ${t3ConnectEnv.T3CODE_RELAY_URL} (checked ${input.envFile}, ${input.relayEnvFile}, and env).`,
+    });
+  }
+
+  const githubPublishRepo =
+    input.bridgeGithubRepo?.trim() || (usePrivateR2 ? undefined : signing.updateRepository);
+  if (!input.dryRun && githubPublishRepo) {
     const existing = yield* runCapturedCommand(
-      ChildProcess.make("gh", ["release", "view", tagName, "--repo", signing.updateRepository], {
+      ChildProcess.make("gh", ["release", "view", tagName, "--repo", githubPublishRepo], {
         env: { ...process.env, GH_PAGER: "cat" },
       }),
     );
     if (existing.exitCode === 0) {
       return yield* new PortalReleaseConfigError({
-        message: `GitHub release ${tagName} already exists on ${signing.updateRepository}. Bump the version instead of overwriting an existing release.`,
+        message: `GitHub release ${tagName} already exists on ${githubPublishRepo}. Bump the version instead of overwriting an existing release.`,
       });
     }
   }
+
+  const changelogBullets = yield* resolveReleaseChangelog({
+    repoRoot,
+    version: validatedVersion,
+    notes: input.notes,
+    notesFile: input.notesFile,
+  });
 
   if (!input.skipBuild) {
     yield* Effect.log(
       `[portal-mac] Building shared web/server/desktop bundles (${validatedVersion})...`,
     );
     yield* buildDesktopBundles(repoRoot, validatedVersion, input.verbose, {
-      ...resolvePortalT3ConnectEnv(process.env),
+      ...t3ConnectEnv,
       T3CODE_DESKTOP_UPDATE_REPOSITORY: signing.updateRepository,
+      ...(signing.updateFeedUrl ? { T3CODE_DESKTOP_UPDATE_FEED_URL: signing.updateFeedUrl } : {}),
+      ...(signing.updateFeedToken
+        ? { T3CODE_DESKTOP_UPDATE_FEED_TOKEN: signing.updateFeedToken }
+        : {}),
     });
   }
 
@@ -647,13 +1047,20 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     verbose: input.verbose,
   });
 
-  const mergedManifest = yield* Effect.try({
+  const mergedManifestBase = yield* Effect.try({
     try: () => mergePlatformUpdateManifests("mac", arm64Result.manifest, x64Result.manifest),
     catch: (cause) =>
       new PortalReleaseConfigError({
         message: `Could not merge arm64 and x64 latest-mac.yml manifests: ${String(cause)}`,
       }),
   });
+  const mergedManifest: UpdateManifest = {
+    ...mergedManifestBase,
+    extras: {
+      ...mergedManifestBase.extras,
+      releaseNotes: changelogBullets,
+    },
+  };
   const serializedManifest = yield* Effect.try({
     try: () => serializePlatformUpdateManifest("mac", mergedManifest),
     catch: (cause) =>
@@ -665,25 +1072,55 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
   yield* fs.remove(outputDir, { recursive: true, force: true }).pipe(Effect.ignore);
   yield* fs.makeDirectory(outputDir, { recursive: true });
 
-  const assetPaths: string[] = [];
+  const binaryPaths: string[] = [];
+  const downloads: Array<{
+    readonly arch: MacArch;
+    readonly label: string;
+    readonly filename: string;
+    readonly size: number;
+  }> = [];
   for (const result of [arm64Result, x64Result]) {
     for (const sourcePath of [result.dmgPath, result.zipPath, result.zipBlockmapPath]) {
       if (!sourcePath) continue;
       const destPath = path.join(outputDir, path.basename(sourcePath));
       yield* fs.copyFile(sourcePath, destPath);
-      assetPaths.push(destPath);
+      binaryPaths.push(destPath);
+      if (sourcePath === result.dmgPath) {
+        const dmgStat = yield* fs.stat(destPath);
+        downloads.push({
+          arch: result.arch,
+          label: result.arch === "arm64" ? "Apple Silicon" : "Intel",
+          filename: path.basename(destPath),
+          size: Number(dmgStat.size),
+        });
+      }
     }
   }
+
   const mergedManifestPath = path.join(outputDir, "latest-mac.yml");
   yield* fs.writeFileString(mergedManifestPath, serializedManifest);
-  assetPaths.push(mergedManifestPath);
+
+  const latestDownloadsPath = path.join(outputDir, "latest-downloads.json");
+  yield* fs.writeFileString(
+    latestDownloadsPath,
+    encodePrettyJson({
+      version: validatedVersion,
+      releaseDate: mergedManifest.releaseDate,
+      releaseNotes: changelogBullets,
+      downloads,
+    }),
+  );
+
+  const manifestPaths = [mergedManifestPath, latestDownloadsPath];
+  const githubAssetPaths = [...binaryPaths, mergedManifestPath];
 
   yield* Effect.log(`[portal-mac] Release assets ready in ${outputDir}:`);
-  for (const assetPath of assetPaths) {
+  for (const assetPath of [...binaryPaths, ...manifestPaths]) {
     const stat = yield* fs.stat(assetPath);
     const sizeMb = (Number(stat.size) / (1024 * 1024)).toFixed(2);
     yield* Effect.log(`  - ${path.basename(assetPath)} (${sizeMb} MB)`);
   }
+  yield* Effect.log(`[portal-mac] Changelog:\n${changelogBullets}`);
 
   const headSha = (yield* runCheckedCommand(
     ChildProcess.make("git", ["rev-parse", "HEAD"], { cwd: repoRoot }),
@@ -693,41 +1130,48 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     },
   )).stdout.trim();
 
-  const releaseNotes = [
+  const githubReleaseBody = [
+    `## What's changed`,
+    "",
+    changelogBullets,
+    "",
     `## Download Portal ${validatedVersion}`,
     "",
     `- **Mac (Apple Silicon — M1 / M2 / M3 / M4):** download \`Portal-${validatedVersion}-arm64.dmg\`, double-click it, and drag **Portal** into **Applications**.`,
     `- **Mac (Intel):** download \`Portal-${validatedVersion}-x64.dmg\`, double-click it, and drag **Portal** into **Applications**.`,
-    `- **Windows (x64):** download \`Portal-${validatedVersion}-x64.exe\` and double-click it. If Windows SmartScreen appears, click **More info → Run anyway**.`,
     "",
-    "Mac builds are signed and notarized by Apple. Once installed, Portal checks this repository for updates automatically.",
+    "Mac builds are signed and notarized by Apple.",
   ].join("\n");
 
-  const ghArgs = [
-    "release",
-    "create",
-    tagName,
-    ...assetPaths,
-    "--repo",
-    signing.updateRepository,
-    "--verify-tag",
-    "--latest",
-    "--title",
-    `${EXPECTED_PRODUCT_NAME} ${validatedVersion}`,
-    "--notes",
-    releaseNotes,
-  ];
-
   if (input.dryRun) {
-    yield* Effect.log(`[portal-mac] --dry-run enabled; skipping GitHub release publish.`);
-    yield* Effect.log(
-      `[portal-mac] Would push tag ${tagName} (${headSha}) and run: gh ${ghArgs.join(" ")}`,
-    );
+    yield* Effect.log(`[portal-mac] --dry-run enabled; skipping publish.`);
+    if (usePrivateR2) {
+      yield* Effect.log(
+        `[portal-mac] Would upload ${binaryPaths.length + manifestPaths.length} assets to private R2 via ${t3ConnectEnv.T3CODE_RELAY_URL} (keeping latest ${input.keepVersions} releases).`,
+      );
+    }
+    if (githubPublishRepo) {
+      yield* Effect.log(`[portal-mac] Would also publish GitHub release to ${githubPublishRepo}.`);
+    }
     return;
   }
 
-  // Push the tag over git (SSH) first so gh release create does not need the OAuth workflow scope.
-  yield* Effect.log(`[portal-mac] Tagging and pushing ${tagName} (${headSha}) to origin...`);
+  if (usePrivateR2 && signing.relayAdminSecret) {
+    yield* publishReleaseToRelayR2({
+      relayUrl: t3ConnectEnv.T3CODE_RELAY_URL,
+      adminSecret: signing.relayAdminSecret,
+      binaryPaths,
+      manifestPaths,
+      keepVersions: input.keepVersions,
+    });
+    yield* Effect.log(
+      `[portal-mac] Published ${tagName} to private R2 (${signing.updateFeedUrl}).`,
+    );
+  }
+
+  yield* Effect.log(
+    `[portal-mac] Tagging and pushing ${tagName} (${headSha}) to ${input.gitRemote}...`,
+  );
   yield* runCheckedCommand(
     ChildProcess.make("git", ["tag", "-f", tagName, headSha], { cwd: repoRoot }),
     {
@@ -736,44 +1180,102 @@ const releasePortalMac = Effect.fn("releasePortalMac")(function* (input: {
     },
   );
   yield* runCheckedCommand(
-    ChildProcess.make("git", ["push", "origin", `refs/tags/${tagName}`], { cwd: repoRoot }),
+    ChildProcess.make("git", ["push", input.gitRemote, `refs/tags/${tagName}`], { cwd: repoRoot }),
     {
-      label: `git push origin refs/tags/${tagName}`,
+      label: `git push ${input.gitRemote} refs/tags/${tagName}`,
       verbose: true,
     },
   );
 
-  yield* Effect.log(`[portal-mac] Publishing ${tagName} to ${signing.updateRepository}...`);
-  const published = yield* runCheckedCommand(
-    ChildProcess.make("gh", ghArgs, {
-      cwd: repoRoot,
-      env: { ...process.env, GH_PAGER: "cat" },
-    }),
-    {
-      label: `gh release create ${tagName}`,
-      verbose: true,
-    },
-  );
-  yield* Effect.log(`[portal-mac] Published ${tagName}: ${published.stdout.trim()}`);
+  if (githubPublishRepo) {
+    const bridgeRemote = input.bridgeGitRemote?.trim();
+    if (bridgeRemote && bridgeRemote !== input.gitRemote) {
+      yield* runCheckedCommand(
+        ChildProcess.make("git", ["push", bridgeRemote, `refs/tags/${tagName}`], {
+          cwd: repoRoot,
+        }),
+        {
+          label: `git push ${bridgeRemote} refs/tags/${tagName}`,
+          verbose: true,
+        },
+      );
+    }
+    const ghArgs = [
+      "release",
+      "create",
+      tagName,
+      ...githubAssetPaths,
+      "--repo",
+      githubPublishRepo,
+      "--verify-tag",
+      "--latest",
+      "--title",
+      `${EXPECTED_PRODUCT_NAME} ${validatedVersion}`,
+      "--notes",
+      githubReleaseBody,
+    ];
+    yield* Effect.log(`[portal-mac] Publishing ${tagName} to GitHub (${githubPublishRepo})...`);
+    const published = yield* runCheckedCommand(
+      ChildProcess.make("gh", ghArgs, {
+        cwd: repoRoot,
+        env: { ...process.env, GH_PAGER: "cat" },
+      }),
+      {
+        label: `gh release create ${tagName}`,
+        verbose: true,
+      },
+    );
+    yield* Effect.log(`[portal-mac] Published GitHub release: ${published.stdout.trim()}`);
+  }
 });
 
 const releasePortalMacCommand = Command.make(
   "release-portal-mac",
   {
     buildVersion: Flag.String("build-version").pipe(
-      Flag.withDescription("Release version to build and publish (for example 0.1.13001)."),
+      Flag.withDescription("Release version to build and publish (for example 0.1.14001)."),
     ),
     envFile: Flag.String("env-file").pipe(
       Flag.withDescription("Path to signing env file."),
       Flag.withDefault(DEFAULT_ENV_FILE),
     ),
+    relayEnvFile: Flag.String("relay-env-file").pipe(
+      Flag.withDescription("Path to relay env file for RELAY_ADMIN_SECRET / feed token fallback."),
+      Flag.withDefault(DEFAULT_RELAY_ENV_FILE),
+    ),
     outputDir: Flag.String("output-dir").pipe(
       Flag.withDescription("Output directory for final release assets."),
       Flag.optional,
     ),
+    notes: Flag.String("notes").pipe(
+      Flag.withDescription("Explicit markdown changelog bullets overriding git log generation."),
+      Flag.optional,
+    ),
+    notesFile: Flag.String("notes-file").pipe(
+      Flag.withDescription("Path to a markdown file with release notes."),
+      Flag.optional,
+    ),
+    gitRemote: Flag.String("git-remote").pipe(
+      Flag.withDescription("Git remote to push the release tag to."),
+      Flag.withDefault("origin"),
+    ),
+    bridgeGithubRepo: Flag.String("bridge-github-repo").pipe(
+      Flag.withDescription(
+        "Optional GitHub owner/repo to also publish a bridge release to (for migrating legacy installs).",
+      ),
+      Flag.optional,
+    ),
+    bridgeGitRemote: Flag.String("bridge-git-remote").pipe(
+      Flag.withDescription("Optional git remote to push the release tag to for a bridge release."),
+      Flag.optional,
+    ),
+    keepVersions: Flag.Int("keep-versions").pipe(
+      Flag.withDescription("Number of recent versions to retain in private R2 storage."),
+      Flag.withDefault(DEFAULT_RETAINED_RELEASES),
+    ),
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDescription(
-        "Build, sign, notarize, staple, and verify without publishing to GitHub.",
+        "Build, sign, notarize, staple, and verify without publishing to R2 or GitHub.",
       ),
       Flag.withDefault(false),
     ),
@@ -790,14 +1292,21 @@ const releasePortalMacCommand = Command.make(
     releasePortalMac({
       version: input.buildVersion,
       envFile: input.envFile,
+      relayEnvFile: input.relayEnvFile,
       outputDir: Option.getOrUndefined(input.outputDir),
+      notes: Option.getOrUndefined(input.notes),
+      notesFile: Option.getOrUndefined(input.notesFile),
+      gitRemote: input.gitRemote,
+      bridgeGithubRepo: Option.getOrUndefined(input.bridgeGithubRepo),
+      bridgeGitRemote: Option.getOrUndefined(input.bridgeGitRemote),
+      keepVersions: input.keepVersions,
       dryRun: input.dryRun,
       skipBuild: input.skipBuild,
       verbose: input.verbose,
     }),
 ).pipe(
   Command.withDescription(
-    "Build, sign, notarize, staple, merge manifests, and optionally publish dual-arch macOS Portal releases.",
+    "Build, sign, notarize, staple, merge manifests with changelogs, and publish dual-arch macOS Portal releases to private R2.",
   ),
 );
 

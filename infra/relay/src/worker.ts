@@ -88,6 +88,7 @@ import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
 import * as MobileTelemetry from "./mobileTelemetry/MobileTelemetry.ts";
+import * as PortalReleases from "./releases/PortalReleases.ts";
 
 const layerWebcrypto = Layer.mergeAll(
   Digest.layerWebCrypto,
@@ -155,6 +156,7 @@ export const layer = Api.make(
     const managedEndpointZone = yield* ManagedEndpointZone;
     const randomApnsDeliveryJobSigningSecret = yield* ApnsDeliveryJobSigningSecret;
     const observability = yield* RelayObservability;
+    const portalReleasesBucket = yield* PortalReleases.PortalReleasesBucket;
 
     const apnsEnabled = yield* Config.Boolean("APNS_ENABLED").pipe(Config.withDefault(true));
     const apnsCredentials = apnsEnabled
@@ -223,6 +225,16 @@ export const layer = Api.make(
         (value) => Redacted.value(value).trim().length > 0,
       ),
     );
+    const portalReleasesFeedToken = Option.getOrUndefined(
+      Option.filter(
+        yield* Config.option(Config.Redacted("PORTAL_RELEASES_FEED_TOKEN")),
+        (value) => Redacted.value(value).trim().length > 0,
+      ),
+    );
+    const portalReleasesR2 =
+      portalReleasesBucket === null
+        ? null
+        : yield* Cloudflare.R2.ReadWriteBucket(portalReleasesBucket);
     // Endpoint keys and their hashes differ by stage, including in shared accounts.
     const hookRateLimit = yield* Cloudflare.RateLimit("HOOK_RATE_LIMIT", {
       namespaceId: 1001,
@@ -668,6 +680,41 @@ export const layer = Api.make(
       ),
     );
 
+    const layerPortalReleases =
+      portalReleasesR2 === null
+        ? Layer.empty
+        : PortalReleases.layerPortalReleasesRoutes.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(
+                  PortalReleases.PortalReleasesStore,
+                  PortalReleases.makeCloudflareR2ReleasesStore(
+                    portalReleasesR2,
+                    alchemyRuntimeContext,
+                  ),
+                ),
+                Layer.effect(
+                  PortalReleases.PortalReleasesRuntimeConfig,
+                  Effect.gen(function* () {
+                    const settings = yield* loadSettings;
+                    return PortalReleases.PortalReleasesRuntimeConfig.of({
+                      publicOrigin: settings.relayIssuer,
+                      signingSecret: settings.apnsDeliveryJobSigningSecret,
+                      ...(portalReleasesFeedToken ? { feedToken: portalReleasesFeedToken } : {}),
+                      ...(settings.adminSecret ? { adminSecret: settings.adminSecret } : {}),
+                      verifyClerkToken: Effect.fn("PortalReleases.verifyClerkToken")((token) =>
+                        RelayHttpApi.verifyRelayClientBearerToken(settings, token).pipe(
+                          Effect.as(true),
+                          Effect.orElseSucceed(() => false),
+                        ),
+                      ),
+                    });
+                  }),
+                ),
+              ),
+            ),
+          );
+
     const fetch = Layer.merge(
       Layer.mergeAll(
         HttpApiBuilder.layer(RelayApi, { openapiPath: "/openapi.json" }).pipe(
@@ -675,6 +722,7 @@ export const layer = Api.make(
         ),
         HttpApiScalar.layer(RelayApi, { path: "/docs" }),
         RelayHttpApi.layerDocsRedirectRoute,
+        layerPortalReleases,
       ).pipe(
         Layer.provide([Etag.layerWeak, layerHttpPlatformNotSupported, RelayHttpApi.layerCors]),
       ),
@@ -702,6 +750,7 @@ export const layer = Api.make(
         Layer.provideMerge(Cloudflare.DNS.ReadWriteDnsHttp),
         Layer.provideMerge(Cloudflare.Workers.RateLimitBinding),
         Layer.provideMerge(Cloudflare.R2.ReadBucketBinding),
+        Layer.provideMerge(Cloudflare.R2.ReadWriteBucketBinding),
         Layer.provideMerge(Cloudflare.Email.SendBinding),
         Layer.provideMerge(HookInboxObject.layer),
         // Disable the duplicate runtime span; ours applies route/header/token redaction and rejects sender traceparent.

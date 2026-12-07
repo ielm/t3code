@@ -26,6 +26,16 @@ const publicConfigDefine = {
     repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
   ),
 };
+const mainProcessConfigDefine = {
+  ...publicConfigDefine,
+  __T3CODE_BUILD_UPDATE_FEED_TOKEN__: JSON.stringify(
+    (
+      process.env.T3CODE_DESKTOP_UPDATE_FEED_TOKEN ??
+      repoEnv.T3CODE_DESKTOP_UPDATE_FEED_TOKEN ??
+      ""
+    ).trim(),
+  ),
+};
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;
 
@@ -94,7 +104,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      define: publicConfigDefine,
+      define: mainProcessConfigDefine,
       // Main only uses a small set of schemas; avoid pulling unused client/RPC re-exports at boot.
       inputOptions: {
         treeshake: {

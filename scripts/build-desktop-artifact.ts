@@ -2773,9 +2773,19 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   updateChannel: "latest" | "nightly",
 ) {
   const env = yield* Config.all({
+    updateFeedUrl: Config.String("T3CODE_DESKTOP_UPDATE_FEED_URL").pipe(Config.option),
     updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
     githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
   });
+  const feedUrl = Option.getOrUndefined(env.updateFeedUrl)?.trim() ?? "";
+  if (feedUrl) {
+    return {
+      provider: "generic" as const,
+      url: feedUrl.replace(/\/+$/u, ""),
+      ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
+    };
+  }
+
   const rawRepo = (
     Option.getOrUndefined(env.updateRepository)?.trim() ||
     Option.getOrUndefined(env.githubRepository)?.trim() ||
@@ -2787,7 +2797,7 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   if (!owner || !repo || rest.length > 0) return undefined;
 
   return {
-    provider: "github",
+    provider: "github" as const,
     owner,
     repo,
     releaseType: updateChannel === "nightly" ? "prerelease" : "release",

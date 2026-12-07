@@ -91,4 +91,31 @@ releaseDate: '2026-03-07T10:36:07.540Z'
       /different versions/,
     );
   });
+
+  it("round-trips multiline releaseNotes as YAML block scalars", () => {
+    const manifest = parsePlatformUpdateManifest(
+      "mac",
+      `version: '0.1.14001'
+files:
+  - url: Portal-0.1.14001-arm64.zip
+    sha512: arm64zip
+    size: 12345
+releaseNotes: |-
+  - Pre-stage macOS updates for instant restarts
+  - Move Portal distribution to private R2
+releaseDate: '2026-12-07T20:00:00.000Z'
+`,
+      "latest-mac.yml",
+    );
+
+    assert.equal(
+      manifest.extras.releaseNotes,
+      "- Pre-stage macOS updates for instant restarts\n- Move Portal distribution to private R2",
+    );
+
+    const serialized = serializePlatformUpdateManifest("mac", manifest);
+    assert.ok(serialized.includes("releaseNotes: |-\n  - Pre-stage macOS updates"));
+    const reparsed = parsePlatformUpdateManifest("mac", serialized, "latest-mac.yml");
+    assert.equal(reparsed.extras.releaseNotes, manifest.extras.releaseNotes);
+  });
 });
