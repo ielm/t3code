@@ -23,6 +23,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthAccessAuditLog from "../persistence/AuthAccessAuditLog.ts";
 import * as AuthEnvironmentGrants from "../persistence/AuthEnvironmentGrants.ts";
+import * as AuthThreadShares from "../persistence/AuthThreadShares.ts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -676,6 +677,89 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
           AuthEnvironmentGrants.portalGrantSubject("grant_andres"),
         );
         expect(killed).toBe(1);
+      }).pipe(Effect.provide(layerSessionStore())),
+  );
+
+  it.effect(
+    "enforces thread-scoped share sessions with live capability changes and instant revocation",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const threadShares = yield* AuthThreadShares.AuthThreadShareRepository;
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+
+        yield* threadShares.upsert({
+          shareId: "tshare_andres",
+          threadId: "thread-1",
+          granteeUserId: "user_andres",
+          granteeEmail: "andres@neumann.dev",
+          granteeDisplayName: "Andres",
+          granteeAvatarUrl: null,
+          preset: "viewer",
+          capabilities: {
+            canSendDirectly: false,
+            runtimeModeCeiling: "approval-required",
+            canApproveToolCalls: false,
+            canInteractWithCanvases: false,
+            canViewSubagents: true,
+            canViewCommandOutputAndDiffs: true,
+            canViewSideChats: false,
+          },
+          expiresAt: null,
+          nowIso,
+        });
+
+        const issued = yield* sessions.issue({
+          method: "bearer-access-token",
+          subject: AuthThreadShares.portalThreadShareSubject("tshare_andres"),
+          scopes: [AuthOrchestrationReadScope],
+          client: { label: "Andres iPhone", deviceType: "mobile" },
+        });
+        const wsTicket = yield* sessions.issueWebSocketToken(issued.sessionId);
+
+        const initial = yield* sessions.verify(issued.token);
+        expect(initial.scopes).toEqual([AuthOrchestrationReadScope]);
+        expect(initial.threadScope?.threadId).toBe("thread-1");
+        expect(initial.threadScope?.capabilities.canSendDirectly).toBe(false);
+        expect(initial.actor?.displayName).toBe("Andres");
+
+        // Promoting to collaborator with inherit ceiling updates scopes live on HTTP + WS.
+        yield* threadShares.upsert({
+          shareId: "tshare_andres",
+          threadId: "thread-1",
+          granteeUserId: "user_andres",
+          granteeEmail: "andres@neumann.dev",
+          granteeDisplayName: "Andres",
+          granteeAvatarUrl: null,
+          preset: "collaborator",
+          capabilities: {
+            canSendDirectly: true,
+            runtimeModeCeiling: "inherit",
+            canApproveToolCalls: false,
+            canInteractWithCanvases: true,
+            canViewSubagents: true,
+            canViewCommandOutputAndDiffs: true,
+            canViewSideChats: false,
+          },
+          expiresAt: null,
+          nowIso,
+        });
+
+        const promotedWs = yield* sessions.verifyWebSocketToken(wsTicket.token);
+        expect(promotedWs.scopes).toEqual([
+          AuthOrchestrationReadScope,
+          AuthOrchestrationOperateScope,
+        ]);
+        expect(promotedWs.runtimeModeCeiling).toBeUndefined();
+        expect(promotedWs.threadScope?.capabilities.canSendDirectly).toBe(true);
+
+        yield* threadShares.revoke({ shareId: "tshare_andres", revokedAt: nowIso });
+        expect((yield* Effect.flip(sessions.verify(issued.token)))._tag).toBe(
+          "UnknownSessionTokenError",
+        );
+        expect((yield* Effect.flip(sessions.verifyWebSocketToken(wsTicket.token)))._tag).toBe(
+          "UnknownWebSocketSessionError",
+        );
       }).pipe(Effect.provide(layerSessionStore())),
   );
 });

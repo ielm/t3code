@@ -14,10 +14,12 @@ import {
   type ThreadGuestShare,
   threadShareGuests,
 } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, plural, part } from "gt-react";
 import { CheckIcon, CopyIcon, Link2Icon, UserIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -25,6 +27,7 @@ import { useQuietThreadProjection } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
+import { threadSharePresenceQuery } from "~/state/threadShares";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -46,6 +49,7 @@ import { buildExpandedImagePreview, type ExpandedImagePreview } from "./Expanded
 import { GuestMessageAttachments } from "./GuestMessageAttachments";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { guestShareDialogThreadAtom } from "./guestShareDialogState";
+import { ThreadPeopleShareSection } from "./ThreadPeopleShareSection";
 
 function useThreadGuestShares(threadRef: ScopedThreadRef | null): ReadonlyArray<ThreadGuestShare> {
   return listThreadGuestShares(useQuietThreadProjection(threadRef)?.projection.thread);
@@ -146,17 +150,25 @@ function GuestShareDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <T>Share with guests</T>
+            <T>Share thread</T>
           </DialogTitle>
           <DialogDescription>
             <T>
-              Guests see the thread, its subagents, and its canvases, including command output and
-              reasoning. Each message they send waits for your approval.
+              Share directly with Portal users using per-person permissions, or create a temporary
+              guest link for anyone with a browser.
             </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-4">
+            {hasCloudPublicConfig() ? (
+              <div className="border-b border-border pb-4">
+                <ThreadPeopleShareSection threadRef={threadRef} canManage={canCreate} />
+              </div>
+            ) : null}
+            <span className="text-xs font-medium text-foreground">
+              <T>Anyone with link</T>
+            </span>
             {state.status === "created" ? (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center gap-2">
@@ -341,42 +353,73 @@ function ActiveShareRow({
 
 /** Header status for a shared thread, with quick access to manage guests or stop sharing. */
 export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
   const shares = useThreadGuestShares(threadRef);
+  const presenceResult = useAtomValue(
+    threadSharePresenceQuery({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    }),
+  );
+  const participants = AsyncResult.getOrElse(presenceResult, () => ({
+    participants: [],
+  })).participants;
+  const externalViewers = participants.filter((viewer) => viewer.userId !== "host-owner");
   const closeGuestShare = useOrchestrationCommand(threadEnvironment.closeGuestShare, {
     label: "stop guest share",
   });
   const [closing, setClosing] = useState(false);
-  if (shares.length === 0) return null;
+  if (shares.length === 0 && externalViewers.length === 0) return null;
   const totalGuests = shares.reduce((sum, share) => sum + threadShareGuests(share).length, 0);
+  const presenceLabel =
+    externalViewers.length === 1
+      ? gt`${{ name: externalViewers[0]!.displayName }} is viewing`
+      : externalViewers.length > 1
+        ? gt`${{ count: externalViewers.length }} people viewing`
+        : null;
   return (
     <div className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        onClick={() => appAtomRegistry.set(guestShareDialogThreadAtom, threadRef)}
-      >
-        {totalGuests > 1 || shares.some((share) => share.reusable) ? (
-          <UsersIcon aria-hidden className="size-3.5" />
-        ) : (
-          <UserIcon aria-hidden className="size-3.5" />
-        )}
-        <GuestShareStatus shares={shares} />
-      </Button>
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        disabled={closing}
-        onClick={async () => {
-          setClosing(true);
-          await closeGuestShare({
-            environmentId: threadRef.environmentId,
-            input: { threadId: threadRef.threadId },
-          });
-          setClosing(false);
-        }}
-      >
-        <T>Stop sharing</T>
-      </Button>
+      {presenceLabel ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => appAtomRegistry.set(guestShareDialogThreadAtom, threadRef)}
+        >
+          <span aria-hidden className="size-1.5 rounded-full bg-success" />
+          <span>{presenceLabel}</span>
+        </Button>
+      ) : null}
+      {shares.length > 0 ? (
+        <>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => appAtomRegistry.set(guestShareDialogThreadAtom, threadRef)}
+          >
+            {totalGuests > 1 || shares.some((share) => share.reusable) ? (
+              <UsersIcon aria-hidden className="size-3.5" />
+            ) : (
+              <UserIcon aria-hidden className="size-3.5" />
+            )}
+            <GuestShareStatus shares={shares} />
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={closing}
+            onClick={async () => {
+              setClosing(true);
+              await closeGuestShare({
+                environmentId: threadRef.environmentId,
+                input: { threadId: threadRef.threadId },
+              });
+              setClosing(false);
+            }}
+          >
+            <T>Stop sharing</T>
+          </Button>
+        </>
+      ) : null}
     </div>
   );
 }

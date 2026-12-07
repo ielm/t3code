@@ -115,6 +115,7 @@ import {
   RpcClientId,
   EnvironmentAuthorizationError,
   EnvironmentGrantError,
+  ThreadUserShareError,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -203,7 +204,52 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as AuthAccessAuditLog from "./persistence/AuthAccessAuditLog.ts";
 import * as AuthEnvironmentGrants from "./persistence/AuthEnvironmentGrants.ts";
+import * as AuthThreadShares from "./persistence/AuthThreadShares.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
+
+const activeThreadPresence = new Map<
+  string,
+  Map<string, { readonly userId: string; readonly displayName: string }>
+>();
+
+function listThreadPresence(threadId: string) {
+  const bySession = activeThreadPresence.get(threadId);
+  if (!bySession) return [];
+  const seenUsers = new Set<string>();
+  const participants: Array<{ readonly userId: string; readonly displayName: string }> = [];
+  for (const participant of bySession.values()) {
+    if (seenUsers.has(participant.userId)) continue;
+    seenUsers.add(participant.userId);
+    participants.push(participant);
+  }
+  return participants;
+}
+
+function trackThreadPresence(
+  threadId: string,
+  sessionId: string,
+  participant: { readonly userId: string; readonly displayName: string },
+) {
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      let bySession = activeThreadPresence.get(threadId);
+      if (!bySession) {
+        bySession = new Map();
+        activeThreadPresence.set(threadId, bySession);
+      }
+      bySession.set(sessionId, participant);
+    }),
+    () =>
+      Effect.sync(() => {
+        const bySession = activeThreadPresence.get(threadId);
+        if (!bySession) return;
+        bySession.delete(sessionId);
+        if (bySession.size === 0) {
+          activeThreadPresence.delete(threadId);
+        }
+      }),
+  );
+}
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
@@ -1741,6 +1787,7 @@ export const layerWsRpc = (
       const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
       const sessions = yield* SessionStore.SessionStore;
       const environmentGrants = yield* AuthEnvironmentGrants.AuthEnvironmentGrantRepository;
+      const threadShares = yield* AuthThreadShares.AuthThreadShareRepository;
       const auditLog = yield* AuthAccessAuditLog.AuthAccessAuditLogRepository;
       const cloudLinkOption = yield* Effect.serviceOption(CloudLink.CloudLink);
       const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
@@ -2210,11 +2257,30 @@ export const layerWsRpc = (
                   (command.type === "prepared-run.retry"
                     ? threadLaunch.retryPreparation(command)
                     : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
-                        }),
+                        (() => {
+                          const withProvenance = ThreadManagementService.withCreationProvenance(
+                            command,
+                            {
+                              createdBy: "user",
+                              creationSource:
+                                "creationSource" in command ? command.creationSource : "web",
+                            },
+                          );
+                          if (withProvenance.type !== "message.dispatch") {
+                            return withProvenance;
+                          }
+                          // Always strip client-supplied author; stamp verified actor from session only.
+                          const { author: _ignored, ...rest } = withProvenance;
+                          return currentSession.actor === undefined
+                            ? rest
+                            : {
+                                ...rest,
+                                author: {
+                                  userId: currentSession.actor.userId,
+                                  displayName: currentSession.actor.displayName,
+                                },
+                              };
+                        })(),
                         {
                           managesProviders:
                             currentSession.scopes.includes(AuthProvidersManageScope),
@@ -2540,6 +2606,18 @@ export const layerWsRpc = (
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
           Stream.unwrap(
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(
+                trackThreadPresence(
+                  input.threadId,
+                  currentSessionId,
+                  currentSession.actor
+                    ? {
+                        userId: currentSession.actor.userId,
+                        displayName: currentSession.actor.displayName,
+                      }
+                    : { userId: "host-owner", displayName: "Host owner" },
+                ),
+              ),
               Effect.andThen(threadViewers.view(input.threadId)),
               Effect.andThen(subscribeOrchestrationV2Thread(input)),
             ),
@@ -4198,6 +4276,100 @@ export const layerWsRpc = (
             .pipe(
               Effect.mapError((cause) => new EnvironmentGrantError({ message: cause.message })),
             ),
+        [WS_METHODS.threadSharesList]: (input) =>
+          threadShares.listActiveByThread(input.threadId).pipe(
+            Effect.map((shares) => ({ shares })),
+            Effect.mapError((cause) => new ThreadUserShareError({ message: cause.message })),
+          ),
+        [WS_METHODS.threadSharesUpsert]: Effect.fnUntraced(function* (input) {
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          const existing =
+            input.shareId === undefined
+              ? yield* threadShares
+                  .getActiveByThreadAndGrantee({
+                    threadId: input.threadId,
+                    granteeUserId: input.granteeUserId,
+                  })
+                  .pipe(
+                    Effect.mapError(
+                      (cause) => new ThreadUserShareError({ message: cause.message }),
+                    ),
+                  )
+              : Option.none();
+          const shareId =
+            input.shareId ??
+            (Option.isSome(existing)
+              ? existing.value.shareId
+              : `tshare_${NodeCrypto.randomUUID()}`);
+          const share = yield* threadShares
+            .upsert({
+              shareId,
+              threadId: input.threadId,
+              granteeUserId: input.granteeUserId,
+              granteeEmail: input.granteeEmail,
+              granteeDisplayName: input.granteeDisplayName,
+              granteeAvatarUrl: input.granteeAvatarUrl ?? null,
+              preset: input.preset,
+              capabilities: input.capabilities,
+              expiresAt: input.expiresAt,
+              nowIso,
+            })
+            .pipe(Effect.mapError((cause) => new ThreadUserShareError({ message: cause.message })));
+          const threadRecord = yield* threadManagement
+            .getThreadRecords(input.threadId as ThreadId, [])
+            .pipe(Effect.orElseSucceed(() => null));
+          const threadTitle = threadRecord?.thread.title?.trim() || "Shared thread";
+          yield* auditLog
+            .append({
+              occurredAt: nowIso,
+              actorUserId: currentSession.actor?.userId ?? "host-owner",
+              actorDisplayName: currentSession.actor?.displayName ?? "Host owner",
+              sessionId: currentSessionId,
+              action: "thread_share.upserted",
+              targetType: "thread",
+              targetId: share.threadId,
+              summary: `${share.granteeDisplayName} (${share.preset}) on ${threadTitle}`,
+            })
+            .pipe(Effect.ignore);
+          const relaySynced = Option.isSome(cloudLinkOption)
+            ? yield* cloudLinkOption.value.syncThreadShare({ share, threadTitle })
+            : false;
+          return { share, relaySynced };
+        }),
+        [WS_METHODS.threadSharesRevoke]: Effect.fnUntraced(function* (input) {
+          const revokedAt = DateTime.formatIso(yield* DateTime.now);
+          const existing = yield* threadShares
+            .getByShareId(input.shareId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          const revoked = yield* threadShares
+            .revoke({ shareId: input.shareId, revokedAt })
+            .pipe(Effect.mapError((cause) => new ThreadUserShareError({ message: cause.message })));
+          const revokedSessions = yield* sessions
+            .revokeBySubject(AuthThreadShares.portalThreadShareSubject(input.shareId))
+            .pipe(Effect.orElseSucceed(() => 0));
+          if (revoked) {
+            yield* auditLog
+              .append({
+                occurredAt: revokedAt,
+                actorUserId: currentSession.actor?.userId ?? "host-owner",
+                actorDisplayName: currentSession.actor?.displayName ?? "Host owner",
+                sessionId: currentSessionId,
+                action: "thread_share.revoked",
+                targetType: "thread",
+                targetId: Option.isSome(existing) ? existing.value.threadId : input.shareId,
+                summary: Option.isSome(existing)
+                  ? `Revoked ${existing.value.granteeDisplayName} (${revokedSessions} session${revokedSessions === 1 ? "" : "s"} ended)`
+                  : `Revoked thread share ${input.shareId}`,
+              })
+              .pipe(Effect.ignore);
+          }
+          const relaySynced = Option.isSome(cloudLinkOption)
+            ? yield* cloudLinkOption.value.revokeThreadShare(input.shareId)
+            : false;
+          return { revoked, revokedSessions, relaySynced };
+        }),
+        [WS_METHODS.threadSharesPresence]: (input) =>
+          Effect.succeed({ participants: listThreadPresence(input.threadId) }),
         [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
           Stream.unwrap(
             Effect.map(resourceTelemetry.subscribe, ({ latest, changes }) =>
@@ -4213,7 +4385,11 @@ export const layerWsRpc = (
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
-  ).pipe(Layer.provide(AuthEnvironmentGrants.layer), Layer.provide(AuthAccessAuditLog.layer));
+  ).pipe(
+    Layer.provide(AuthEnvironmentGrants.layer),
+    Layer.provide(AuthThreadShares.layer),
+    Layer.provide(AuthAccessAuditLog.layer),
+  );
 
 function nonOwnerRpcAuditEntry(
   method: string,
@@ -4402,44 +4578,48 @@ export const layer = Layer.unwrap(
             Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
             Effect.provide(
               Layer.merge(
-                RpcAuthorization.layer(session.scopes, (method, payload) => {
-                  // Anonymous product signal: the feature and its enum variant,
-                  // credited to the connecting client's surface only.
-                  const usage = featureUsage(method, payload);
-                  const recordUsage =
-                    usage === undefined
-                      ? Effect.void
-                      : analytics
-                          .record("feature.used", {
-                            ...usage,
-                            ...(clientAnalyticsProps.surface === undefined
-                              ? {}
-                              : { surface: clientAnalyticsProps.surface }),
-                          })
-                          .pipe(Effect.ignore);
-                  const auditEntry =
-                    session.actor !== undefined ? nonOwnerRpcAuditEntry(method, payload) : null;
-                  if (auditEntry === null || session.actor === undefined) {
-                    return recordUsage;
-                  }
-                  const actor = session.actor;
-                  const recordAudit = DateTime.now.pipe(
-                    Effect.flatMap((now) =>
-                      auditLog.append({
-                        occurredAt: DateTime.formatIso(now),
-                        actorUserId: actor.userId,
-                        actorDisplayName: actor.displayName,
-                        sessionId: session.sessionId,
-                        action: auditEntry.action,
-                        targetType: auditEntry.targetType,
-                        targetId: auditEntry.targetId,
-                        summary: auditEntry.summary,
-                      }),
-                    ),
-                    Effect.ignore,
-                  );
-                  return Effect.andThen(recordUsage, recordAudit);
-                }),
+                RpcAuthorization.layer(
+                  session.scopes,
+                  (method, payload) => {
+                    // Anonymous product signal: the feature and its enum variant,
+                    // credited to the connecting client's surface only.
+                    const usage = featureUsage(method, payload);
+                    const recordUsage =
+                      usage === undefined
+                        ? Effect.void
+                        : analytics
+                            .record("feature.used", {
+                              ...usage,
+                              ...(clientAnalyticsProps.surface === undefined
+                                ? {}
+                                : { surface: clientAnalyticsProps.surface }),
+                            })
+                            .pipe(Effect.ignore);
+                    const auditEntry =
+                      session.actor !== undefined ? nonOwnerRpcAuditEntry(method, payload) : null;
+                    if (auditEntry === null || session.actor === undefined) {
+                      return recordUsage;
+                    }
+                    const actor = session.actor;
+                    const recordAudit = DateTime.now.pipe(
+                      Effect.flatMap((now) =>
+                        auditLog.append({
+                          occurredAt: DateTime.formatIso(now),
+                          actorUserId: actor.userId,
+                          actorDisplayName: actor.displayName,
+                          sessionId: session.sessionId,
+                          action: auditEntry.action,
+                          targetType: auditEntry.targetType,
+                          targetId: auditEntry.targetId,
+                          summary: auditEntry.summary,
+                        }),
+                      ),
+                      Effect.ignore,
+                    );
+                    return Effect.andThen(recordUsage, recordAudit);
+                  },
+                  session.threadScope,
+                ),
                 rpcInstrumentationLayer,
               ),
             ),

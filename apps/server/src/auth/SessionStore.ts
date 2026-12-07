@@ -1,4 +1,6 @@
 import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthSessionId,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
@@ -7,6 +9,7 @@ import {
   type AuthClientSession,
   type AuthEnvironmentScope,
   type AuthSessionActor,
+  type AuthSessionThreadScope,
   AuthWebSocketTicketUse,
   RuntimeMode,
   type ServerAuthSessionMethod,
@@ -28,6 +31,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthAccessAuditLog from "../persistence/AuthAccessAuditLog.ts";
 import * as AuthEnvironmentGrants from "../persistence/AuthEnvironmentGrants.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
+import * as AuthThreadShares from "../persistence/AuthThreadShares.ts";
 import type {
   ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
@@ -68,6 +72,8 @@ export interface VerifiedSession {
   readonly runtimeModeCeiling?: RuntimeMode;
   /** Verified actor for non-owner shared sessions (environment or thread grants). */
   readonly actor?: AuthSessionActor;
+  /** Thread-scoped grant restricting this session to a single thread (+ authorized subagents). */
+  readonly threadScope?: AuthSessionThreadScope;
   /** An MCP client that is another T3 Code environment's peer link. */
   readonly peerLink?: true;
 }
@@ -573,6 +579,9 @@ const make = Effect.gen(function* () {
   const environmentGrantsOption = yield* Effect.serviceOption(
     AuthEnvironmentGrants.AuthEnvironmentGrantRepository,
   );
+  const threadSharesOption = yield* Effect.serviceOption(
+    AuthThreadShares.AuthThreadShareRepository,
+  );
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -932,11 +941,13 @@ const make = Effect.gen(function* () {
         });
       }
 
-      // For shared-environment grants, enforce the authoritative SQLite grant live on every verify.
+      // For shared-environment and shared-thread grants, enforce SQLite state live on every verify.
       const portalGrantId = AuthEnvironmentGrants.grantIdFromPortalSubject(claims.sub);
+      const portalThreadShareId = AuthThreadShares.shareIdFromPortalThreadSubject(claims.sub);
       let effectiveScopes: ReadonlyArray<AuthEnvironmentScope> = row.value.scopes;
       let effectiveCeiling: RuntimeMode | undefined = claims.rtc;
       let verifiedActor: AuthSessionActor | undefined;
+      let verifiedThreadScope: AuthSessionThreadScope | undefined;
       if (portalGrantId !== null) {
         if (Option.isNone(environmentGrantsOption)) {
           return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
@@ -970,6 +981,51 @@ const make = Effect.gen(function* () {
           ...(grant.granteeEmail ? { email: grant.granteeEmail } : {}),
           grantId: grant.grantId,
         };
+      } else if (portalThreadShareId !== null) {
+        if (Option.isNone(threadSharesOption)) {
+          return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
+        }
+        const shareOption = yield* threadSharesOption.value
+          .getByShareId(portalThreadShareId)
+          .pipe(
+            Effect.mapError(
+              (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
+            ),
+          );
+        if (Option.isNone(shareOption) || shareOption.value.revokedAt !== null) {
+          return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
+        }
+        const share = shareOption.value;
+        if (share.expiresAt !== null) {
+          const shareExpiryMs = Date.parse(share.expiresAt);
+          if (!Number.isNaN(shareExpiryMs) && shareExpiryMs <= observedAt.epochMilliseconds) {
+            return yield* new SessionTokenExpiredError({
+              sessionId: claims.sid,
+              expiresAt: DateTime.makeUnsafe(shareExpiryMs),
+              observedAt,
+            });
+          }
+        }
+        effectiveScopes =
+          share.capabilities.canSendDirectly || share.capabilities.canApproveToolCalls
+            ? [AuthOrchestrationReadScope, AuthOrchestrationOperateScope]
+            : [AuthOrchestrationReadScope];
+        effectiveCeiling =
+          share.capabilities.runtimeModeCeiling === "inherit"
+            ? undefined
+            : share.capabilities.runtimeModeCeiling;
+        verifiedActor = {
+          userId: share.granteeUserId,
+          displayName: share.granteeDisplayName,
+          ...(share.granteeEmail ? { email: share.granteeEmail } : {}),
+          grantId: share.shareId,
+        };
+        verifiedThreadScope = {
+          shareId: share.shareId,
+          threadId: share.threadId,
+          preset: share.preset,
+          capabilities: share.capabilities,
+        };
       }
 
       return {
@@ -983,6 +1039,7 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(effectiveCeiling ? { runtimeModeCeiling: effectiveCeiling } : {}),
         ...(verifiedActor ? { actor: verifiedActor } : {}),
+        ...(verifiedThreadScope ? { threadScope: verifiedThreadScope } : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
       } satisfies VerifiedSession;
     },
@@ -1196,9 +1253,11 @@ const make = Effect.gen(function* () {
     }
 
     const portalGrantId = AuthEnvironmentGrants.grantIdFromPortalSubject(row.value.subject);
+    const portalThreadShareId = AuthThreadShares.shareIdFromPortalThreadSubject(row.value.subject);
     let effectiveScopes: ReadonlyArray<AuthEnvironmentScope> = row.value.scopes;
     let effectiveCeiling: RuntimeMode | undefined;
     let verifiedActor: AuthSessionActor | undefined;
+    let verifiedThreadScope: AuthSessionThreadScope | undefined;
     if (portalGrantId !== null) {
       if (Option.isNone(environmentGrantsOption)) {
         return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
@@ -1232,6 +1291,51 @@ const make = Effect.gen(function* () {
         ...(grant.granteeEmail ? { email: grant.granteeEmail } : {}),
         grantId: grant.grantId,
       };
+    } else if (portalThreadShareId !== null) {
+      if (Option.isNone(threadSharesOption)) {
+        return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
+      }
+      const shareOption = yield* threadSharesOption.value
+        .getByShareId(portalThreadShareId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new WebSocketTokenVerificationError({ sessionId: claims.sid, cause }),
+          ),
+        );
+      if (Option.isNone(shareOption) || shareOption.value.revokedAt !== null) {
+        return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
+      }
+      const share = shareOption.value;
+      if (share.expiresAt !== null) {
+        const shareExpiryMs = Date.parse(share.expiresAt);
+        if (!Number.isNaN(shareExpiryMs) && shareExpiryMs <= observedAt.epochMilliseconds) {
+          return yield* new WebSocketSessionExpiredError({
+            sessionId: claims.sid,
+            expiresAt: DateTime.makeUnsafe(shareExpiryMs),
+            observedAt,
+          });
+        }
+      }
+      effectiveScopes =
+        share.capabilities.canSendDirectly || share.capabilities.canApproveToolCalls
+          ? [AuthOrchestrationReadScope, AuthOrchestrationOperateScope]
+          : [AuthOrchestrationReadScope];
+      effectiveCeiling =
+        share.capabilities.runtimeModeCeiling === "inherit"
+          ? undefined
+          : share.capabilities.runtimeModeCeiling;
+      verifiedActor = {
+        userId: share.granteeUserId,
+        displayName: share.granteeDisplayName,
+        ...(share.granteeEmail ? { email: share.granteeEmail } : {}),
+        grantId: share.shareId,
+      };
+      verifiedThreadScope = {
+        shareId: share.shareId,
+        threadId: share.threadId,
+        preset: share.preset,
+        capabilities: share.capabilities,
+      };
     }
 
     return {
@@ -1246,6 +1350,7 @@ const make = Effect.gen(function* () {
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
       ...(effectiveCeiling ? { runtimeModeCeiling: effectiveCeiling } : {}),
       ...(verifiedActor ? { actor: verifiedActor } : {}),
+      ...(verifiedThreadScope ? { threadScope: verifiedThreadScope } : {}),
     } satisfies VerifiedWebSocketTicket;
   });
 
@@ -1492,5 +1597,6 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(SessionStore, make).pipe(
   Layer.provideMerge(AuthSessions.layer),
   Layer.provideMerge(AuthEnvironmentGrants.layer),
+  Layer.provideMerge(AuthThreadShares.layer),
   Layer.provideMerge(AuthAccessAuditLog.layer),
 );

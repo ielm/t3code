@@ -20,6 +20,7 @@ import {
   RelayGetEnvironmentStatusEndpoint,
   RelayJwtSubjectTokenType,
   type RelayListPeopleResponse,
+  type RelayListSharedThreadsResponse,
   type RelayLookupPersonByEmailResponse,
   type RelayAgentActivitySnapshotResponse,
   type RelayLiveActivityRegistrationRequest,
@@ -27,6 +28,7 @@ import {
   type RelayOkResponse,
   type RelayPublicClientId,
   type RelaySharedEnvironmentRecord,
+  type RelayThreadShareActionResponse,
   type RelayT3ChatLinkRequestResponse,
   type RelayT3ChatLinkResponse,
   RelayRegisterDeviceEndpoint,
@@ -119,6 +121,9 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "update Portal account preferences",
   "accept shared environment invite",
   "decline shared environment invite",
+  "list shared threads",
+  "accept shared thread invite",
+  "decline shared thread invite",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -144,6 +149,9 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Portal account preferences update",
   "Shared environment invite acceptance",
   "Shared environment invite decline",
+  "Shared thread listing",
+  "Shared thread invite acceptance",
+  "Shared thread invite decline",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -169,6 +177,9 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Portal account preferences update": msg("Portal account preferences update timed out."),
   "Shared environment invite acceptance": msg("Shared environment invite acceptance timed out."),
   "Shared environment invite decline": msg("Shared environment invite decline timed out."),
+  "Shared thread listing": msg("Shared thread listing timed out."),
+  "Shared thread invite acceptance": msg("Shared thread invite acceptance timed out."),
+  "Shared thread invite decline": msg("Shared thread invite decline timed out."),
 };
 
 export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedRelayRequestTimeoutError>()(
@@ -290,6 +301,18 @@ const REQUEST_FAILED_TEXT: Record<
   "decline shared environment invite": {
     failed: msg("Could not decline the shared environment invite."),
     failedWithDetail: msg("Could not decline the shared environment invite:"),
+  },
+  "list shared threads": {
+    failed: msg("Could not load shared threads."),
+    failedWithDetail: msg("Could not load shared threads:"),
+  },
+  "accept shared thread invite": {
+    failed: msg("Could not accept the shared thread invite."),
+    failedWithDetail: msg("Could not accept the shared thread invite:"),
+  },
+  "decline shared thread invite": {
+    failed: msg("Could not decline the shared thread invite."),
+    failedWithDetail: msg("Could not decline the shared thread invite:"),
   },
 };
 
@@ -460,6 +483,17 @@ export class ManagedRelayClient extends Context.Service<
       readonly clerkToken: string;
       readonly grantId: string;
     }) => Effect.Effect<RelayEnvironmentGrantActionResponse, ManagedRelayClientError>;
+    readonly listSharedThreads?: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayListSharedThreadsResponse, ManagedRelayClientError>;
+    readonly acceptSharedThread?: (input: {
+      readonly clerkToken: string;
+      readonly shareId: string;
+    }) => Effect.Effect<RelayThreadShareActionResponse, ManagedRelayClientError>;
+    readonly declineSharedThread?: (input: {
+      readonly clerkToken: string;
+      readonly shareId: string;
+    }) => Effect.Effect<RelayThreadShareActionResponse, ManagedRelayClientError>;
     readonly listDevices: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientDeviceRecord>, ManagedRelayClientError>;
@@ -639,6 +673,9 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     updateAccountPreferences: unavailable("clientRuntime.managedRelay.updateAccountPreferences"),
     acceptEnvironmentGrant: unavailable("clientRuntime.managedRelay.acceptEnvironmentGrant"),
     declineEnvironmentGrant: unavailable("clientRuntime.managedRelay.declineEnvironmentGrant"),
+    listSharedThreads: unavailable("clientRuntime.managedRelay.listSharedThreads"),
+    acceptSharedThread: unavailable("clientRuntime.managedRelay.acceptSharedThread"),
+    declineSharedThread: unavailable("clientRuntime.managedRelay.declineSharedThread"),
     listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
     createEnvironmentLinkChallenge: unavailable(
       "clientRuntime.managedRelay.createEnvironmentLinkChallenge",
@@ -1052,6 +1089,48 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
       Effect.withSpan("clientRuntime.managedRelay.declineEnvironmentGrant"),
+      withRelayClientTracing,
+    ),
+    listSharedThreads: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .listSharedThreads({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("list shared threads")),
+            timeoutRelayRequest("Shared thread listing"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.listSharedThreads"),
+      withRelayClientTracing,
+    ),
+    acceptSharedThread: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .acceptSharedThread({
+            headers: bearerHeaders(input.clerkToken),
+            params: { shareId: input.shareId },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("accept shared thread invite")),
+            timeoutRelayRequest("Shared thread invite acceptance"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.acceptSharedThread"),
+      withRelayClientTracing,
+    ),
+    declineSharedThread: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .declineSharedThread({
+            headers: bearerHeaders(input.clerkToken),
+            params: { shareId: input.shareId },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("decline shared thread invite")),
+            timeoutRelayRequest("Shared thread invite decline"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.declineSharedThread"),
       withRelayClientTracing,
     ),
     listDevices: Effect.fnUntraced(

@@ -1,0 +1,392 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ba2ea179-2a9c-43fd-9467-63fe49cd9a43",
+  "prevIds": ["89b3c39d-de76-4c65-850b-57cad01d7daf"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "relay_thread_shares"],
+      "writes": [
+        "s|tbl|public.relay_thread_shares",
+        "n|tbl|public.relay_thread_shares",
+        "e|tbl|public.relay_thread_shares",
+        "n|rel|public.relay_thread_shares",
+        "n|type|public.relay_thread_shares",
+        "n|rel|public.relay_thread_shares_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_thread_shares",
+        "idx_relay_thread_shares_grantee"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_thread_shares_grantee",
+        "n|idx|public.idx_relay_thread_shares_grantee",
+        "e|idx|public.idx_relay_thread_shares_grantee",
+        "n|rel|public.idx_relay_thread_shares_grantee"
+      ],
+      "reads": [
+        "n|tbl|public.relay_thread_shares",
+        "n|sch|public",
+        "n|col|public.relay_thread_shares.grantee_user_id",
+        "n|col|public.relay_thread_shares.status"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_thread_shares",
+        "idx_relay_thread_shares_env_grantee"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_thread_shares_env_grantee",
+        "n|idx|public.idx_relay_thread_shares_env_grantee",
+        "e|idx|public.idx_relay_thread_shares_env_grantee",
+        "n|rel|public.idx_relay_thread_shares_env_grantee"
+      ],
+      "reads": [
+        "n|tbl|public.relay_thread_shares",
+        "n|sch|public",
+        "n|col|public.relay_thread_shares.environment_id",
+        "n|col|public.relay_thread_shares.grantee_user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "relay_thread_shares",
+        "idx_relay_thread_shares_thread"
+      ],
+      "writes": [
+        "s|idx|public.idx_relay_thread_shares_thread",
+        "n|idx|public.idx_relay_thread_shares_thread",
+        "e|idx|public.idx_relay_thread_shares_thread",
+        "n|rel|public.idx_relay_thread_shares_thread"
+      ],
+      "reads": [
+        "n|tbl|public.relay_thread_shares",
+        "n|sch|public",
+        "n|col|public.relay_thread_shares.environment_id",
+        "n|col|public.relay_thread_shares.thread_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "relay_thread_shares",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "share_id",
+        "type": "varchar(128)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "environment_id",
+        "type": "varchar(191)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "thread_id",
+        "type": "varchar(191)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "thread_title",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "owner_user_id",
+        "type": "varchar(191)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "grantee_user_id",
+        "type": "varchar(191)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "role",
+        "type": "varchar(32)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "capabilities_json",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "status",
+        "type": "varchar(32)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "expires_at",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "created_at",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "updated_at",
+        "type": "varchar(64)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "idx_relay_thread_shares_grantee",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "grantee_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "idx_relay_thread_shares_env_grantee",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "environment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "grantee_user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "idx_relay_thread_shares_thread",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "environment_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "thread_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "relay_thread_shares",
+        "name": "relay_thread_shares_pkey",
+        "columns": ["share_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

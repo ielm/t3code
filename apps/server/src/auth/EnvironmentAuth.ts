@@ -17,6 +17,7 @@ import {
   type AuthSessionActor,
   type AuthSessionId,
   type AuthSessionState,
+  type AuthSessionThreadScope,
   type RuntimeMode,
   authScopeResponse,
   type ServerAuthDescriptor,
@@ -123,6 +124,7 @@ export interface AuthenticatedSession {
   readonly expiresAt?: DateTime.DateTime;
   readonly runtimeModeCeiling?: RuntimeMode;
   readonly actor?: AuthSessionActor;
+  readonly threadScope?: AuthSessionThreadScope;
 }
 
 const serverAuthInternalErrorContext = {
@@ -864,6 +866,7 @@ export const make = Effect.gen(function* () {
         ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
         ...(session.runtimeModeCeiling ? { runtimeModeCeiling: session.runtimeModeCeiling } : {}),
         ...(session.actor ? { actor: session.actor } : {}),
+        ...(session.threadScope ? { threadScope: session.threadScope } : {}),
       })),
     );
 
@@ -1642,6 +1645,7 @@ export const make = Effect.gen(function* () {
               ? { runtimeModeCeiling: session.runtimeModeCeiling }
               : {}),
             ...(session.actor ? { actor: session.actor } : {}),
+            ...(session.threadScope ? { threadScope: session.threadScope } : {}),
           };
         }
       }

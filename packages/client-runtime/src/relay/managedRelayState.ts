@@ -56,7 +56,8 @@ export interface ManagedRelayQueryEvent {
     | "devices"
     | "t3chat-link"
     | "people"
-    | "account-preferences";
+    | "account-preferences"
+    | "shared-threads";
   readonly stage: "clerk-token" | "relay-request";
   readonly phase: "start" | "success" | "failure";
   readonly accountId: string;
@@ -316,9 +317,37 @@ export const declineManagedRelayEnvironmentGrant = Effect.fn(
   const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "respond-grant");
   const relay = yield* ManagedRelay.ManagedRelayClient;
   if (!relay.declineEnvironmentGrant) {
-    return { grantId: input.grantId, status: "declined" as const };
+    return { ok: true, status: "declined" as const };
   }
   return yield* relay.declineEnvironmentGrant({ clerkToken, grantId: input.grantId });
+});
+
+export const acceptManagedRelaySharedThread = Effect.fn(
+  "clientRuntime.managedRelaySession.acceptSharedThread",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: { readonly accountId: string; readonly shareId: string },
+) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "respond-grant");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  if (!relay.acceptSharedThread) {
+    return { ok: true, status: "accepted" as const };
+  }
+  return yield* relay.acceptSharedThread({ clerkToken, shareId: input.shareId });
+});
+
+export const declineManagedRelaySharedThread = Effect.fn(
+  "clientRuntime.managedRelaySession.declineSharedThread",
+)(function* (
+  registry: AtomRegistry.AtomRegistry,
+  input: { readonly accountId: string; readonly shareId: string },
+) {
+  const clerkToken = yield* requireSessionClerkToken(registry, input.accountId, "respond-grant");
+  const relay = yield* ManagedRelay.ManagedRelayClient;
+  if (!relay.declineSharedThread) {
+    return { ok: true, status: "declined" as const };
+  }
+  return yield* relay.declineSharedThread({ clerkToken, shareId: input.shareId });
 });
 
 function requireClerkToken(
@@ -563,6 +592,31 @@ export function createManagedRelayQueryManager(
       ),
   );
 
+  const sharedThreadsAtom = Atom.family((accountId: string) =>
+    runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "shared-threads" as const, accountId };
+          const clerkToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          return yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.listSharedThreads
+              ? relay.listSharedThreads({ clerkToken })
+              : Effect.succeed({ shared: [], pendingInvites: [] }),
+          );
+        }).pipe(logListingFailure("shared threads")),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(idleTtl),
+        Atom.withLabel(`managed-relay:shared-threads:${accountId}`),
+      ),
+  );
+
   return {
     environmentsAtom,
     environmentsCatalogAtom,
@@ -570,6 +624,7 @@ export function createManagedRelayQueryManager(
     t3ChatLinkAtom,
     peopleAtom,
     accountPreferencesAtom,
+    sharedThreadsAtom,
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));
       registry.refresh(environmentsCatalogAtom(accountId));
@@ -585,6 +640,9 @@ export function createManagedRelayQueryManager(
     },
     refreshAccountPreferences(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(accountPreferencesAtom(accountId));
+    },
+    refreshSharedThreads(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+      registry.refresh(sharedThreadsAtom(accountId));
     },
   };
 }

@@ -131,6 +131,15 @@ import {
   EnvironmentAuditLogListResult,
   EnvironmentAuthorizationError,
   EnvironmentGrantError,
+  ThreadSharePresenceInput,
+  ThreadSharePresenceResult,
+  ThreadUserShareError,
+  ThreadUserShareListInput,
+  ThreadUserShareListResult,
+  ThreadUserShareRevokeInput,
+  ThreadUserShareRevokeResult,
+  ThreadUserShareUpsertInput,
+  ThreadUserShareUpsertResult,
   EnvironmentGrantListResult,
   EnvironmentGrantRevokeInput,
   EnvironmentGrantRevokeResult,
@@ -829,6 +838,10 @@ export const WS_METHODS = {
   authUpsertEnvironmentGrant: "auth.upsertEnvironmentGrant",
   authRevokeEnvironmentGrant: "auth.revokeEnvironmentGrant",
   authListAccessAuditLog: "auth.listAccessAuditLog",
+  threadSharesList: "threadShares.list",
+  threadSharesUpsert: "threadShares.upsert",
+  threadSharesRevoke: "threadShares.revoke",
+  threadSharesPresence: "threadShares.presence",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
 } as const;
 
@@ -2790,6 +2803,30 @@ const WsAuthListAccessAuditLogRpc = Rpc.make(WS_METHODS.authListAccessAuditLog, 
   error: Schema.Union([EnvironmentGrantError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadSharesListRpc = Rpc.make(WS_METHODS.threadSharesList, {
+  payload: ThreadUserShareListInput,
+  success: ThreadUserShareListResult,
+  error: Schema.Union([ThreadUserShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadSharesUpsertRpc = Rpc.make(WS_METHODS.threadSharesUpsert, {
+  payload: ThreadUserShareUpsertInput,
+  success: ThreadUserShareUpsertResult,
+  error: Schema.Union([ThreadUserShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadSharesRevokeRpc = Rpc.make(WS_METHODS.threadSharesRevoke, {
+  payload: ThreadUserShareRevokeInput,
+  success: ThreadUserShareRevokeResult,
+  error: Schema.Union([ThreadUserShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadSharesPresenceRpc = Rpc.make(WS_METHODS.threadSharesPresence, {
+  payload: ThreadSharePresenceInput,
+  success: ThreadSharePresenceResult,
+  error: Schema.Union([ThreadUserShareError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetrySnapshot,
@@ -3068,6 +3105,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsAuthUpsertEnvironmentGrantRpc,
   WsAuthRevokeEnvironmentGrantRpc,
   WsAuthListAccessAuditLogRpc,
+  WsThreadSharesListRpc,
+  WsThreadSharesUpsertRpc,
+  WsThreadSharesRevokeRpc,
+  WsThreadSharesPresenceRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

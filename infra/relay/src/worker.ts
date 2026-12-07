@@ -46,6 +46,7 @@ import * as RelayTokens from "./auth/RelayTokens.ts";
 import * as EnvironmentCredentials from "./environments/EnvironmentCredentials.ts";
 import * as EnvironmentGrants from "./environments/EnvironmentGrants.ts";
 import * as EnvironmentLinks from "./environments/EnvironmentLinks.ts";
+import * as ThreadShares from "./environments/ThreadShares.ts";
 import * as ManagedEndpointAllocations from "./environments/ManagedEndpointAllocations.ts";
 import * as LiveActivities from "./agentActivity/LiveActivities.ts";
 import * as RelayDb from "./db.ts";
@@ -408,6 +409,7 @@ export const layer = Api.make(
           CloudflareApiPause.layer,
           Directory.layer,
           EnvironmentGrants.layer,
+          ThreadShares.layer,
           EnvironmentLinks.layer,
           ManagedEndpointAllocations.layer,
           ManagedTunnelLimits.layer,

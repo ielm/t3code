@@ -557,11 +557,7 @@ describe("EnvironmentConnector", () => {
                   granteeUserId: "user_grantee",
                   role: "collaborator",
                   scopeSummary: "collaborator · 8 permissions",
-                  status: "accepted",
                   expiresAt: null,
-                  revokedAt: null,
-                  createdAt: new Date("2026-05-25T00:00:00.000Z"),
-                  updatedAt: new Date("2026-05-25T00:00:00.000Z"),
                 }
               : null,
           ),

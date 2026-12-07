@@ -20,6 +20,7 @@ import {
   useManagedRelayDevices,
   useManagedRelayEnvironmentsCatalog,
   useManagedRelayPeople,
+  useManagedRelaySharedThreads,
   useManagedTunnelUsage,
 } from "../../cloud/managedRelayState";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "../../cloud/publicConfig";
@@ -118,6 +119,7 @@ function ConfiguredT3ConnectSidebarAvatar() {
   const devices = useManagedRelayDevices();
   const people = useManagedRelayPeople();
   const catalog = useManagedRelayEnvironmentsCatalog();
+  const sharedThreads = useManagedRelaySharedThreads();
   const preferences = useManagedRelayAccountPreferences();
   const updatePreferences = useAtomCommand(updateManagedRelayAccountPreferencesCommand, {
     reportFailure: false,
@@ -166,7 +168,8 @@ function ConfiguredT3ConnectSidebarAvatar() {
   const triggerSecondary = relayMismatch !== null ? statusLabel : (primaryEmail ?? statusLabel);
   const pairedDevicesCount = devices.data?.length ?? 0;
   const circles = people.data?.circles ?? [];
-  const pendingInvitesCount = catalog.data?.pendingInvites.length ?? 0;
+  const pendingInvitesCount =
+    (catalog.data?.pendingInvites.length ?? 0) + (sharedThreads.data?.pendingInvites.length ?? 0);
   const requireShareApproval = preferences.data ? !preferences.data.autoAcceptShares : false;
 
   const handleToggleRequireApproval = async (nextRequired: boolean) => {

@@ -69,6 +69,7 @@ import * as RelayTokens from "../auth/RelayTokens.ts";
 import * as EnvironmentCredentials from "../environments/EnvironmentCredentials.ts";
 import * as EnvironmentGrants from "../environments/EnvironmentGrants.ts";
 import * as EnvironmentLinks from "../environments/EnvironmentLinks.ts";
+import * as ThreadShares from "../environments/ThreadShares.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
 import * as LiveActivities from "../agentActivity/LiveActivities.ts";
@@ -847,6 +848,7 @@ export const layerClientApi = HttpApiBuilder.group(
     const tunnelLimits = yield* ManagedTunnelLimits.ManagedTunnelLimits;
     const directoryOption = yield* Effect.serviceOption(Directory.Directory);
     const grantsOption = yield* Effect.serviceOption(EnvironmentGrants.EnvironmentGrants);
+    const threadSharesOption = yield* Effect.serviceOption(ThreadShares.ThreadShares);
     return handlers
       .handle(
         "listEnvironments",
@@ -1140,6 +1142,47 @@ export const layerClientApi = HttpApiBuilder.group(
             decision: "declined",
           });
         }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "listSharedThreads",
+        Effect.fn("relay.api.client.listSharedThreads")(function* () {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isSome(directoryOption)) {
+            yield* directoryOption.value.ensureUserProfile(userId).pipe(Effect.ignore);
+          }
+          if (Option.isNone(threadSharesOption)) {
+            return { shared: [], pendingInvites: [] };
+          }
+          return yield* threadSharesOption.value.listForGrantee(userId);
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "acceptSharedThread",
+        Effect.fn("relay.api.client.acceptSharedThread")(function* ({ params }) {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(threadSharesOption)) {
+            return { ok: false, status: "revoked" as const };
+          }
+          return yield* threadSharesOption.value.respondToShare({
+            granteeUserId: userId,
+            shareId: params.shareId,
+            decision: "accepted",
+          });
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "declineSharedThread",
+        Effect.fn("relay.api.client.declineSharedThread")(function* ({ params }) {
+          const { userId } = yield* RelayClientPrincipal;
+          if (Option.isNone(threadSharesOption)) {
+            return { ok: false, status: "revoked" as const };
+          }
+          return yield* threadSharesOption.value.respondToShare({
+            granteeUserId: userId,
+            shareId: params.shareId,
+            decision: "declined",
+          });
+        }, mapRelayCommonApiErrors("not_authorized")),
       );
   }),
 );
@@ -1231,6 +1274,7 @@ export const layerDpopClientApi = HttpApiBuilder.group(
               environmentId: params.environmentId,
               clientProofKeyThumbprint,
               ...(payload.deviceId ? { deviceId: payload.deviceId } : {}),
+              ...(payload.threadShareId ? { threadShareId: payload.threadShareId } : {}),
             });
           },
           mapRelayCommonApiErrors("invalid_dpop"),
@@ -1623,6 +1667,60 @@ export const layerServerApi = HttpApiBuilder.group(
           });
           return { ok };
         }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "upsertThreadShare",
+        Effect.fn("relay.api.server.upsertThreadShare")(function* ({ params, payload }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          const principal = yield* RelayEnvironmentPrincipal;
+          const links = yield* EnvironmentLinks.EnvironmentLinks;
+          const threadSharesOption = yield* Effect.serviceOption(ThreadShares.ThreadShares);
+          const directoryOption = yield* Effect.serviceOption(Directory.Directory);
+          if (Option.isNone(threadSharesOption)) {
+            return { ok: false, status: "revoked" as const };
+          }
+          const owners = yield* links.listDeliveryUsersForEnvironment({
+            environmentId: params.environmentId,
+            environmentPublicKey: principal.environmentPublicKey,
+          });
+          const owner = owners[0];
+          if (!owner) {
+            return { ok: false, status: "revoked" as const };
+          }
+          if (Option.isSome(directoryOption)) {
+            yield* directoryOption.value.ensureUserProfile(owner.userId).pipe(Effect.ignore);
+            yield* directoryOption.value
+              .ensureUserProfile(payload.granteeUserId)
+              .pipe(Effect.ignore);
+          }
+          const result = yield* threadSharesOption.value.upsertShare({
+            shareId: payload.shareId,
+            environmentId: params.environmentId,
+            threadId: payload.threadId,
+            threadTitle: payload.threadTitle,
+            ownerUserId: owner.userId,
+            granteeUserId: payload.granteeUserId,
+            role: payload.role,
+            capabilities: payload.capabilities,
+            expiresAt: payload.expiresAt,
+          });
+          return { ok: true, status: result.status };
+        }, mapRelayCommonApiErrors("not_authorized")),
+      )
+      .handle(
+        "revokeThreadShare",
+        Effect.fn("relay.api.server.revokeThreadShare")(function* ({ params }) {
+          yield* requireOwnEnvironment(params.environmentId);
+          const threadSharesOption = yield* Effect.serviceOption(ThreadShares.ThreadShares);
+          if (Option.isNone(threadSharesOption)) {
+            return { ok: false };
+          }
+          const ok = yield* threadSharesOption.value.revokeShare({
+            environmentId: params.environmentId,
+            shareId: params.shareId,
+          });
+          return { ok };
+        }, mapRelayCommonApiErrors("not_authorized")),
       );
   }),
 );
@@ -1708,6 +1806,7 @@ const RelayCommonPersistenceError = Schema.Union([
   DeliveryAttempts.DeliveryAttemptRecordPersistenceError,
   EnvironmentLinks.EnvironmentLinkEnvironmentLookupPersistenceError,
   EnvironmentGrants.EnvironmentGrantPersistenceError,
+  ThreadShares.ThreadSharePersistenceError,
   Directory.DirectoryPersistenceError,
   HookInbox.HookInboxError,
 ]);

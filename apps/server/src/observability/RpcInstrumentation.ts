@@ -301,6 +301,10 @@ const RPC_AGGREGATES = {
   [WS_METHODS.authUpsertEnvironmentGrant]: "auth",
   [WS_METHODS.authRevokeEnvironmentGrant]: "auth",
   [WS_METHODS.authListAccessAuditLog]: "auth",
+  [WS_METHODS.threadSharesList]: "auth",
+  [WS_METHODS.threadSharesUpsert]: "auth",
+  [WS_METHODS.threadSharesRevoke]: "auth",
+  [WS_METHODS.threadSharesPresence]: "orchestrationV2",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

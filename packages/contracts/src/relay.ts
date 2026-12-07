@@ -14,6 +14,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ThreadShareCapabilities, ThreadSharePreset } from "./auth.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
@@ -819,6 +820,55 @@ export const RelayEnvironmentGrantActionResponse = Schema.Struct({
 });
 export type RelayEnvironmentGrantActionResponse = typeof RelayEnvironmentGrantActionResponse.Type;
 
+export const RelaySharedThreadRecord = Schema.Struct({
+  shareId: TrimmedNonEmptyString,
+  environmentId: EnvironmentId,
+  environmentLabel: TrimmedNonEmptyString,
+  endpoint: RelayManagedEndpoint,
+  threadId: ThreadId,
+  threadTitle: TrimmedNonEmptyString,
+  ownerUserId: TrimmedNonEmptyString,
+  ownerDisplayName: TrimmedNonEmptyString,
+  ownerEmail: Schema.NullOr(TrimmedNonEmptyString),
+  ownerAvatarUrl: Schema.NullOr(TrimmedNonEmptyString),
+  role: ThreadSharePreset,
+  capabilities: ThreadShareCapabilities,
+  status: RelayEnvironmentGrantStatus,
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+  createdAt: TrimmedNonEmptyString,
+  updatedAt: TrimmedNonEmptyString,
+});
+export type RelaySharedThreadRecord = typeof RelaySharedThreadRecord.Type;
+
+export const RelayListSharedThreadsResponse = Schema.Struct({
+  shared: Schema.Array(RelaySharedThreadRecord),
+  pendingInvites: Schema.Array(RelaySharedThreadRecord),
+});
+export type RelayListSharedThreadsResponse = typeof RelayListSharedThreadsResponse.Type;
+
+export const RelayThreadShareSyncRequest = Schema.Struct({
+  shareId: TrimmedNonEmptyString,
+  threadId: ThreadId,
+  threadTitle: TrimmedNonEmptyString,
+  granteeUserId: TrimmedNonEmptyString,
+  role: ThreadSharePreset,
+  capabilities: ThreadShareCapabilities,
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type RelayThreadShareSyncRequest = typeof RelayThreadShareSyncRequest.Type;
+
+export const RelayThreadShareSyncResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  status: RelayEnvironmentGrantStatus,
+});
+export type RelayThreadShareSyncResponse = typeof RelayThreadShareSyncResponse.Type;
+
+export const RelayThreadShareActionResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  status: RelayEnvironmentGrantStatus,
+});
+export type RelayThreadShareActionResponse = typeof RelayThreadShareActionResponse.Type;
+
 export const RelayAdminCircleRecord = Schema.Struct({
   slug: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
@@ -877,6 +927,11 @@ export const RelayEnvironmentConnectRequest = Schema.Struct({
   clientProofKeyThumbprint: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description: "JWK thumbprint that the minted environment credential must be bound to.",
+    }),
+  ),
+  threadShareId: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description: "Optional accepted thread share id to mint a thread-scoped session.",
     }),
   ),
 }).annotate({ description: "Requests a short-lived credential for connecting to an environment." });
@@ -1000,6 +1055,7 @@ export const RelayCloudMintCredentialProofPayload = Schema.Struct({
     jkt: TrimmedNonEmptyString,
   }),
   deviceId: Schema.optional(TrimmedNonEmptyString),
+  threadShareId: Schema.optional(TrimmedNonEmptyString),
   nonce: TrimmedNonEmptyString,
   scope: Schema.Array(Schema.Literal("environment:connect")),
 });
@@ -1322,6 +1378,23 @@ const RelayClientGroup = HttpApiGroup.make("client")
       success: RelayEnvironmentGrantActionResponse,
       error: RelayAuthAndInternalErrors,
     }).annotate(OpenApi.Summary, "Decline a pending environment share invite"),
+    HttpApiEndpoint.get("listSharedThreads", "/v1/shared-threads", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayListSharedThreadsResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "List accepted and pending threads shared with the caller"),
+    HttpApiEndpoint.post("acceptSharedThread", "/v1/shared-threads/:shareId/accept", {
+      headers: RelayBearerRequestHeaders,
+      params: Schema.Struct({ shareId: TrimmedNonEmptyString }),
+      success: RelayThreadShareActionResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Accept a pending shared thread invite"),
+    HttpApiEndpoint.post("declineSharedThread", "/v1/shared-threads/:shareId/decline", {
+      headers: RelayBearerRequestHeaders,
+      params: Schema.Struct({ shareId: TrimmedNonEmptyString }),
+      success: RelayThreadShareActionResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Decline a pending shared thread invite"),
   )
   .annotate(OpenApi.Description, "Cloud-user environment links and registered devices.")
   .middleware(RelayClientAuth);
@@ -1473,6 +1546,24 @@ const RelayServerGroup = HttpApiGroup.make("server")
         error: RelayAuthAndInternalErrors,
       },
     ).annotate(OpenApi.Summary, "Revoke a host-authoritative environment grant"),
+    HttpApiEndpoint.post("upsertThreadShare", "/v1/environments/:environmentId/thread-shares", {
+      params: Schema.Struct({ environmentId: EnvironmentId }),
+      payload: RelayThreadShareSyncRequest,
+      success: RelayThreadShareSyncResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Publish or update a host-authoritative thread share pointer"),
+    HttpApiEndpoint.delete(
+      "revokeThreadShare",
+      "/v1/environments/:environmentId/thread-shares/:shareId",
+      {
+        params: Schema.Struct({
+          environmentId: EnvironmentId,
+          shareId: TrimmedNonEmptyString,
+        }),
+        success: RelayOkResponse,
+        error: RelayAuthAndInternalErrors,
+      },
+    ).annotate(OpenApi.Summary, "Revoke a host-authoritative thread share pointer"),
   )
   .annotate(OpenApi.Description, "Environment-authenticated activity publication.")
   .middleware(RelayEnvironmentAuth);

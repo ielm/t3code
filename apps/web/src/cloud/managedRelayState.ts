@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   acceptManagedRelayEnvironmentGrant,
+  acceptManagedRelaySharedThread,
   createManagedRelayQueryManager,
   createManagedRelayT3ChatLinkRequest,
   declineManagedRelayEnvironmentGrant,
+  declineManagedRelaySharedThread,
   deregisterManagedRelayEnvironment,
   lookupManagedRelayPersonByEmail,
   ManagedRelay,
@@ -23,6 +25,7 @@ import {
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
   type RelayListPeopleResponse,
+  type RelayListSharedThreadsResponse,
   type RelayT3ChatLinkResponse,
 } from "@t3tools/contracts/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -131,6 +134,25 @@ export const declineManagedRelayEnvironmentGrantCommand = createRuntimeCommand(
   },
 );
 
+export const acceptManagedRelaySharedThreadCommand = createRuntimeCommand(managedRelayAtomRuntime, {
+  label: "web:managed-relay:accept-shared-thread",
+  scheduler: managedRelayMutationScheduler,
+  concurrency: accountSerial,
+  execute: (input: { readonly accountId: string; readonly shareId: string }, registry) =>
+    acceptManagedRelaySharedThread(registry, input),
+});
+
+export const declineManagedRelaySharedThreadCommand = createRuntimeCommand(
+  managedRelayAtomRuntime,
+  {
+    label: "web:managed-relay:decline-shared-thread",
+    scheduler: managedRelayMutationScheduler,
+    concurrency: accountSerial,
+    execute: (input: { readonly accountId: string; readonly shareId: string }, registry) =>
+      declineManagedRelaySharedThread(registry, input),
+  },
+);
+
 const EMPTY_T3CHAT_LINK_ATOM = Atom.make(
   AsyncResult.success<RelayT3ChatLinkResponse>({ available: false, link: null }),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:t3chat-link:null"));
@@ -174,6 +196,25 @@ const EMPTY_PEOPLE_ATOM = Atom.make(
 const EMPTY_PREFERENCES_ATOM = Atom.make(
   AsyncResult.success<RelayAccountPreferences>({ autoAcceptShares: true }),
 ).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:account-preferences:null"));
+
+const EMPTY_SHARED_THREADS_ATOM = Atom.make(
+  AsyncResult.success<RelayListSharedThreadsResponse>({ shared: [], pendingInvites: [] }),
+).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:web:shared-threads:null"));
+
+export function useManagedRelaySharedThreads() {
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const atom = accountId
+    ? managedRelayQueryManager.sharedThreadsAtom(accountId)
+    : EMPTY_SHARED_THREADS_ATOM;
+  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
+  const refresh = () => {
+    if (accountId) {
+      managedRelayQueryManager.refreshSharedThreads(appAtomRegistry, accountId);
+    }
+  };
+  return { ...snapshot, accountId, refresh };
+}
 
 export function useManagedRelayEnvironmentsCatalog() {
   const session = useAtomValue(managedRelaySessionAtom);

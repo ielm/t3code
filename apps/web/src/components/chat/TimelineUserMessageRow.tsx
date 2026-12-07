@@ -976,6 +976,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         <div aria-hidden>
           <GuestMessageName name={userMessage.guestName} />
         </div>
+      ) : row.message.author !== undefined ? (
+        <p aria-hidden className="me-1 text-2xs font-medium text-muted-foreground">
+          {row.message.author.displayName}
+        </p>
       ) : null}
       {(row.message.inputIntent === "steer" ||
         row.message.inputIntent === "promoted_queued_to_steer") &&
@@ -1013,9 +1017,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <MessageAuthorHeading>
             {folded
               ? senderLabel
-              : userMessage.guestName === undefined
-                ? gt({ context: "author of the user's own message" })`You`
-                : gt`${{ name: userMessage.guestName }} (guest)`}
+              : userMessage.guestName !== undefined
+                ? gt`${{ name: userMessage.guestName }} (guest)`
+                : row.message.author !== undefined
+                  ? row.message.author.displayName
+                  : gt({ context: "author of the user's own message" })`You`}
           </MessageAuthorHeading>
         )}
         {folded ? (

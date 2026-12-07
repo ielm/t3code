@@ -1,8 +1,11 @@
 import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
   type EnvironmentCloudRelayConfigResult,
   type EnvironmentGrantRecord,
+  type ThreadUserShareRecord,
 } from "@t3tools/contracts";
 import {
   RelayCloudEnvironmentHealthProofPayload,
@@ -65,6 +68,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as AuthAccessAuditLog from "../persistence/AuthAccessAuditLog.ts";
 import * as AuthEnvironmentGrants from "../persistence/AuthEnvironmentGrants.ts";
+import * as AuthThreadShares from "../persistence/AuthThreadShares.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
@@ -511,6 +515,11 @@ export class CloudLink extends Context.Service<
     >;
     readonly syncEnvironmentGrant: (grant: EnvironmentGrantRecord) => Effect.Effect<boolean>;
     readonly revokeEnvironmentGrant: (grantId: string) => Effect.Effect<boolean>;
+    readonly syncThreadShare: (input: {
+      readonly share: ThreadUserShareRecord;
+      readonly threadTitle: string;
+    }) => Effect.Effect<boolean>;
+    readonly revokeThreadShare: (shareId: string) => Effect.Effect<boolean>;
   }
 >()("t3/cloud/CloudLink") {}
 
@@ -1485,32 +1494,63 @@ const make = Effect.gen(function* () {
   const environmentGrantsOption = yield* Effect.serviceOption(
     AuthEnvironmentGrants.AuthEnvironmentGrantRepository,
   );
+  const threadSharesOption = yield* Effect.serviceOption(
+    AuthThreadShares.AuthThreadShareRepository,
+  );
   const auditLogOption = yield* Effect.serviceOption(
     AuthAccessAuditLog.AuthAccessAuditLogRepository,
   );
 
   const resolveAuthorizedSubject = Effect.fn("environment.cloud.resolveAuthorizedSubject")(
-    function* (subjectUserId: string, linkedCloudUserId: string, now: DateTime.DateTime) {
+    function* (
+      subjectUserId: string,
+      linkedCloudUserId: string,
+      now: DateTime.DateTime,
+      threadShareId?: string,
+    ) {
       if (subjectUserId === linkedCloudUserId) {
         return { kind: "owner" as const };
       }
-      if (Option.isNone(environmentGrantsOption)) {
-        return null;
-      }
-      const grantOption = yield* environmentGrantsOption.value
-        .getActiveByGranteeUserId(subjectUserId)
-        .pipe(Effect.orElseSucceed(() => Option.none<EnvironmentGrantRecord>()));
-      if (Option.isNone(grantOption) || grantOption.value.revokedAt !== null) {
-        return null;
-      }
-      const grant = grantOption.value;
-      if (grant.expiresAt !== null) {
-        const expiryMs = Date.parse(grant.expiresAt);
-        if (!Number.isNaN(expiryMs) && expiryMs <= now.epochMilliseconds) {
-          return null;
+      if (threadShareId === undefined && Option.isSome(environmentGrantsOption)) {
+        const grantOption = yield* environmentGrantsOption.value
+          .getActiveByGranteeUserId(subjectUserId)
+          .pipe(Effect.orElseSucceed(() => Option.none<EnvironmentGrantRecord>()));
+        if (Option.isSome(grantOption) && grantOption.value.revokedAt === null) {
+          const grant = grantOption.value;
+          const expired =
+            grant.expiresAt !== null &&
+            !Number.isNaN(Date.parse(grant.expiresAt)) &&
+            Date.parse(grant.expiresAt) <= now.epochMilliseconds;
+          if (!expired) {
+            return { kind: "grantee" as const, grant };
+          }
         }
       }
-      return { kind: "grantee" as const, grant };
+      if (Option.isSome(threadSharesOption)) {
+        const shareOption =
+          threadShareId !== undefined
+            ? yield* threadSharesOption.value
+                .getByShareId(threadShareId)
+                .pipe(Effect.orElseSucceed(() => Option.none<ThreadUserShareRecord>()))
+            : yield* threadSharesOption.value
+                .getAnyActiveByGrantee(subjectUserId)
+                .pipe(Effect.orElseSucceed(() => Option.none<ThreadUserShareRecord>()));
+        if (
+          Option.isSome(shareOption) &&
+          shareOption.value.revokedAt === null &&
+          shareOption.value.granteeUserId === subjectUserId
+        ) {
+          const share = shareOption.value;
+          const expired =
+            share.expiresAt !== null &&
+            !Number.isNaN(Date.parse(share.expiresAt)) &&
+            Date.parse(share.expiresAt) <= now.epochMilliseconds;
+          if (!expired) {
+            return { kind: "thread-share" as const, share };
+          }
+        }
+      }
+      return null;
     },
   );
 
@@ -1562,6 +1602,67 @@ const make = Effect.gen(function* () {
       const environmentId = yield* environment.getEnvironmentId;
       return yield* HttpClientRequest.delete(
         `${configuredRelayUrl}/v1/environments/${encodeURIComponent(environmentId)}/grants/${encodeURIComponent(grantId)}`,
+      ).pipe(
+        HttpClientRequest.bearerToken(bytesToString(credBytes.value)),
+        httpClient.execute,
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.map((response) => response.status >= 200 && response.status < 300),
+        Effect.timeout("8 seconds"),
+        Effect.orElseSucceed(() => false),
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  const syncThreadShare = Effect.fn("environment.cloud.syncThreadShare")(
+    function* (input: { readonly share: ThreadUserShareRecord; readonly threadTitle: string }) {
+      const [relayUrlBytes, credBytes] = yield* Effect.all([
+        secrets.get(RELAY_URL_SECRET),
+        secrets.get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
+      ]);
+      if (Option.isNone(relayUrlBytes) || Option.isNone(credBytes)) {
+        return false;
+      }
+      const configuredRelayUrl = normalizeSecureRelayUrl(bytesToString(relayUrlBytes.value));
+      if (!configuredRelayUrl) return false;
+      const environmentId = yield* environment.getEnvironmentId;
+      return yield* HttpClientRequest.post(
+        `${configuredRelayUrl}/v1/environments/${encodeURIComponent(environmentId)}/thread-shares`,
+      ).pipe(
+        HttpClientRequest.bearerToken(bytesToString(credBytes.value)),
+        HttpClientRequest.bodyJson({
+          shareId: input.share.shareId,
+          threadId: input.share.threadId,
+          threadTitle: input.threadTitle,
+          granteeUserId: input.share.granteeUserId,
+          role: input.share.preset,
+          capabilities: input.share.capabilities,
+          expiresAt: input.share.expiresAt,
+        }),
+        Effect.flatMap(httpClient.execute),
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.map((response) => response.status >= 200 && response.status < 300),
+        Effect.timeout("8 seconds"),
+        Effect.orElseSucceed(() => false),
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
+  const revokeThreadShare = Effect.fn("environment.cloud.revokeThreadShare")(
+    function* (shareId: string) {
+      const [relayUrlBytes, credBytes] = yield* Effect.all([
+        secrets.get(RELAY_URL_SECRET),
+        secrets.get(RELAY_ENVIRONMENT_CREDENTIAL_SECRET),
+      ]);
+      if (Option.isNone(relayUrlBytes) || Option.isNone(credBytes)) {
+        return false;
+      }
+      const configuredRelayUrl = normalizeSecureRelayUrl(bytesToString(relayUrlBytes.value));
+      if (!configuredRelayUrl) return false;
+      const environmentId = yield* environment.getEnvironmentId;
+      return yield* HttpClientRequest.delete(
+        `${configuredRelayUrl}/v1/environments/${encodeURIComponent(environmentId)}/thread-shares/${encodeURIComponent(shareId)}`,
       ).pipe(
         HttpClientRequest.bearerToken(bytesToString(credBytes.value)),
         httpClient.execute,
@@ -1721,7 +1822,12 @@ const make = Effect.gen(function* () {
         audience: `t3-env:${environmentId}`,
       }).pipe(Effect.provideService(Signature.Signature, signature), Effect.option);
       const authorizedSubject = Option.isSome(proofOption)
-        ? yield* resolveAuthorizedSubject(proofOption.value.sub, linkedCloudUserId, now)
+        ? yield* resolveAuthorizedSubject(
+            proofOption.value.sub,
+            linkedCloudUserId,
+            now,
+            proofOption.value.threadShareId,
+          )
         : null;
       if (
         Option.isNone(proofOption) ||
@@ -1755,13 +1861,25 @@ const make = Effect.gen(function* () {
               proofKeyThumbprint: proof.clientProofKeyThumbprint,
               requireApproval: settings.requireConnectDeviceApproval,
             })
-          : yield* environmentAuth.issueConnectCredential({
-              proofKeyThumbprint: proof.clientProofKeyThumbprint,
-              requireApproval: settings.requireConnectDeviceApproval,
-              scopes: authorizedSubject.grant.scopes,
-              subject: AuthEnvironmentGrants.portalGrantSubject(authorizedSubject.grant.grantId),
-              label: `${authorizedSubject.grant.granteeDisplayName} (Portal Connect)`,
-            });
+          : authorizedSubject.kind === "grantee"
+            ? yield* environmentAuth.issueConnectCredential({
+                proofKeyThumbprint: proof.clientProofKeyThumbprint,
+                requireApproval: settings.requireConnectDeviceApproval,
+                scopes: authorizedSubject.grant.scopes,
+                subject: AuthEnvironmentGrants.portalGrantSubject(authorizedSubject.grant.grantId),
+                label: `${authorizedSubject.grant.granteeDisplayName} (Portal Connect)`,
+              })
+            : yield* environmentAuth.issueConnectCredential({
+                proofKeyThumbprint: proof.clientProofKeyThumbprint,
+                requireApproval: settings.requireConnectDeviceApproval,
+                scopes:
+                  authorizedSubject.share.capabilities.canSendDirectly ||
+                  authorizedSubject.share.capabilities.canApproveToolCalls
+                    ? [AuthOrchestrationReadScope, AuthOrchestrationOperateScope]
+                    : [AuthOrchestrationReadScope],
+                subject: AuthThreadShares.portalThreadShareSubject(authorizedSubject.share.shareId),
+                label: `${authorizedSubject.share.granteeDisplayName} (Shared thread)`,
+              });
       if (authorizedSubject.kind === "grantee" && Option.isSome(auditLogOption)) {
         yield* auditLogOption.value
           .append({
@@ -1773,6 +1891,19 @@ const make = Effect.gen(function* () {
             targetType: "environment",
             targetId: environmentId,
             summary: `Connected as ${authorizedSubject.grant.granteeDisplayName} (${authorizedSubject.grant.preset})`,
+          })
+          .pipe(Effect.ignore);
+      } else if (authorizedSubject.kind === "thread-share" && Option.isSome(auditLogOption)) {
+        yield* auditLogOption.value
+          .append({
+            occurredAt: DateTime.formatIso(now),
+            actorUserId: authorizedSubject.share.granteeUserId,
+            actorDisplayName: authorizedSubject.share.granteeDisplayName,
+            sessionId: null,
+            action: "thread_share.connect",
+            targetType: "thread",
+            targetId: authorizedSubject.share.threadId,
+            summary: `Connected to thread ${authorizedSubject.share.threadId} as ${authorizedSubject.share.granteeDisplayName} (${authorizedSubject.share.preset})`,
           })
           .pipe(Effect.ignore);
       }
@@ -1842,6 +1973,8 @@ const make = Effect.gen(function* () {
       releaseManagedTunnelOnShutdown,
       syncEnvironmentGrant: notStarted,
       revokeEnvironmentGrant: notStarted,
+      syncThreadShare: notStarted,
+      revokeThreadShare: notStarted,
     });
   }
 
@@ -1861,6 +1994,8 @@ const make = Effect.gen(function* () {
     releaseManagedTunnelOnShutdown,
     syncEnvironmentGrant,
     revokeEnvironmentGrant,
+    syncThreadShare,
+    revokeThreadShare,
   });
 });
 

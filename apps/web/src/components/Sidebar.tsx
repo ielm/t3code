@@ -186,6 +186,7 @@ import {
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { SidebarSharedThreadsSection } from "./sidebar/SidebarSharedThreadsSection";
 import { cn } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
@@ -4031,6 +4032,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             </DndContext>
           ) : null}
         </SidebarGroup>
+        <SidebarSharedThreadsSection />
       </SidebarContent>
       <SidebarChromeFooter />
     </SidebarFolderDrop>

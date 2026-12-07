@@ -46,6 +46,7 @@ import { diagnoseEndpointFailure } from "./endpointFailure.ts";
 import * as EnvironmentGrants from "./EnvironmentGrants.ts";
 import * as EnvironmentLinks from "./EnvironmentLinks.ts";
 import * as ManagedEndpointAllocations from "./ManagedEndpointAllocations.ts";
+import * as ThreadShares from "./ThreadShares.ts";
 import * as RelayConfiguration from "../Config.ts";
 import * as CloudMintSigner from "../auth/CloudMintSigner.ts";
 import { isManagedEndpointHostname } from "../deploymentConfig.ts";
@@ -132,6 +133,7 @@ export type EnvironmentConnectorError =
   | EnvironmentMintResponseInvalid
   | EnvironmentLinks.EnvironmentLinkLookupPersistenceError
   | EnvironmentGrants.EnvironmentGrantPersistenceError
+  | ThreadShares.ThreadSharePersistenceError
   | ManagedEndpointAllocations.ManagedEndpointAllocationPersistenceError;
 
 const ENVIRONMENT_MINT_REQUEST_TIMEOUT_MS = 10_000;
@@ -145,6 +147,7 @@ export class EnvironmentConnector extends Context.Service<
       readonly environmentId: string;
       readonly clientProofKeyThumbprint: string;
       readonly deviceId?: string;
+      readonly threadShareId?: string;
     }) => Effect.Effect<RelayEnvironmentConnectResponse, EnvironmentConnectorError>;
     readonly status: (input: {
       readonly userId: string;
@@ -373,6 +376,7 @@ export function validateManagedEndpoint(input: {
 const make = Effect.gen(function* () {
   const links = yield* EnvironmentLinks.EnvironmentLinks;
   const grantsOption = yield* Effect.serviceOption(EnvironmentGrants.EnvironmentGrants);
+  const threadSharesOption = yield* Effect.serviceOption(ThreadShares.ThreadShares);
   const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
   const settings = yield* RelayConfiguration.RelayConfiguration;
   const httpClient = yield* HttpClient.HttpClient;
@@ -381,7 +385,11 @@ const make = Effect.gen(function* () {
   const mint = yield* CloudMintSigner.CloudMintSigner;
   const relayIssuer = normalizeRelayIssuer(settings.relayIssuer);
   const resolveLinkAndAllocation = Effect.fn("relay.environment_connector.resolve_target")(
-    function* (input: { readonly userId: string; readonly environmentId: string }) {
+    function* (input: {
+      readonly userId: string;
+      readonly environmentId: string;
+      readonly threadShareId?: string;
+    }) {
       const own = yield* Effect.all(
         {
           link: links.getForUser(input),
@@ -390,31 +398,54 @@ const make = Effect.gen(function* () {
         { concurrency: 2 },
       );
       if (own.link) {
-        return own;
+        return { ...own, resolvedThreadShareId: undefined as string | undefined };
       }
-      if (Option.isNone(grantsOption)) {
-        return own;
+      if (input.threadShareId === undefined && Option.isSome(grantsOption)) {
+        const grant = yield* grantsOption.value.findActiveAcceptedGrant({
+          environmentId: input.environmentId,
+          granteeUserId: input.userId,
+        });
+        if (grant) {
+          const target = yield* Effect.all(
+            {
+              link: links.getForUser({
+                userId: grant.ownerUserId,
+                environmentId: input.environmentId,
+              }),
+              allocation: allocations.get({
+                userId: grant.ownerUserId,
+                environmentId: input.environmentId,
+              }),
+            },
+            { concurrency: 2 },
+          );
+          return { ...target, resolvedThreadShareId: undefined as string | undefined };
+        }
       }
-      const grant = yield* grantsOption.value.findActiveAcceptedGrant({
-        environmentId: input.environmentId,
-        granteeUserId: input.userId,
-      });
-      if (!grant) {
-        return own;
+      if (Option.isSome(threadSharesOption)) {
+        const threadShare = yield* threadSharesOption.value.findActiveAcceptedShare({
+          environmentId: input.environmentId,
+          granteeUserId: input.userId,
+          ...(input.threadShareId ? { shareId: input.threadShareId } : {}),
+        });
+        if (threadShare) {
+          const target = yield* Effect.all(
+            {
+              link: links.getForUser({
+                userId: threadShare.ownerUserId,
+                environmentId: input.environmentId,
+              }),
+              allocation: allocations.get({
+                userId: threadShare.ownerUserId,
+                environmentId: input.environmentId,
+              }),
+            },
+            { concurrency: 2 },
+          );
+          return { ...target, resolvedThreadShareId: threadShare.shareId };
+        }
       }
-      return yield* Effect.all(
-        {
-          link: links.getForUser({
-            userId: grant.ownerUserId,
-            environmentId: input.environmentId,
-          }),
-          allocation: allocations.get({
-            userId: grant.ownerUserId,
-            environmentId: input.environmentId,
-          }),
-        },
-        { concurrency: 2 },
-      );
+      return { ...own, resolvedThreadShareId: undefined as string | undefined };
     },
   );
   const makeEnvironmentClient = (httpBaseUrl: string) =>
@@ -609,7 +640,7 @@ const make = Effect.gen(function* () {
           reason: "client_proof_key_thumbprint_missing",
         });
       }
-      const { link, allocation } = yield* resolveLinkAndAllocation(input);
+      const { link, allocation, resolvedThreadShareId } = yield* resolveLinkAndAllocation(input);
       if (!link) {
         return yield* new EnvironmentConnectNotAuthorized({
           environmentId: input.environmentId,
@@ -654,6 +685,7 @@ const make = Effect.gen(function* () {
         clientProofKeyThumbprint: input.clientProofKeyThumbprint,
         cnf: { jkt: input.clientProofKeyThumbprint },
         ...(input.deviceId ? { deviceId: input.deviceId } : {}),
+        ...(resolvedThreadShareId ? { threadShareId: resolvedThreadShareId } : {}),
         nonce,
         scope: ["environment:connect"],
       } satisfies RelayCloudMintCredentialProofPayload;

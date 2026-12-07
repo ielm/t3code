@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { ThreadSharePreset } from "@t3tools/contracts";
 import type {
   RelayAgentActivityAggregateState,
   RelayAgentActivityState,
@@ -281,5 +282,28 @@ export const relayEnvironmentGrants = pgTable(
   (table) => [
     index("idx_relay_environment_grants_grantee").on(table.granteeUserId, table.status),
     index("idx_relay_environment_grants_environment").on(table.environmentId, table.granteeUserId),
+  ],
+);
+
+export const relayThreadShares = pgTable(
+  "relay_thread_shares",
+  {
+    shareId: varchar("share_id", { length: 128 }).primaryKey(),
+    environmentId: varchar("environment_id", { length: 191 }).notNull(),
+    threadId: varchar("thread_id", { length: 191 }).notNull(),
+    threadTitle: text("thread_title").notNull(),
+    ownerUserId: varchar("owner_user_id", { length: 191 }).notNull(),
+    granteeUserId: varchar("grantee_user_id", { length: 191 }).notNull(),
+    role: varchar("role", { length: 32 }).notNull().$type<ThreadSharePreset>(),
+    capabilitiesJson: text("capabilities_json").notNull(),
+    status: varchar("status", { length: 32 }).notNull().$type<RelayEnvironmentGrantStatus>(),
+    expiresAt: varchar("expires_at", { length: 64 }),
+    createdAt: varchar("created_at", { length: 64 }).notNull(),
+    updatedAt: varchar("updated_at", { length: 64 }).notNull(),
+  },
+  (table) => [
+    index("idx_relay_thread_shares_grantee").on(table.granteeUserId, table.status),
+    index("idx_relay_thread_shares_env_grantee").on(table.environmentId, table.granteeUserId),
+    index("idx_relay_thread_shares_thread").on(table.environmentId, table.threadId),
   ],
 );

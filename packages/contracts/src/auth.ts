@@ -838,3 +838,140 @@ export class EnvironmentGrantError extends Schema.TaggedError<EnvironmentGrantEr
     message: Schema.String,
   },
 ) {}
+
+export const ThreadSharePreset = Schema.Literals(["viewer", "commenter", "collaborator", "custom"]);
+export type ThreadSharePreset = typeof ThreadSharePreset.Type;
+
+export const ThreadShareRuntimeModeCeiling = Schema.Union([RuntimeMode, Schema.Literal("inherit")]);
+export type ThreadShareRuntimeModeCeiling = typeof ThreadShareRuntimeModeCeiling.Type;
+
+export const ThreadShareCapabilities = Schema.Struct({
+  canSendDirectly: Schema.Boolean,
+  runtimeModeCeiling: ThreadShareRuntimeModeCeiling,
+  canApproveToolCalls: Schema.Boolean,
+  canInteractWithCanvases: Schema.Boolean,
+  canViewSubagents: Schema.Boolean,
+  canViewCommandOutputAndDiffs: Schema.Boolean,
+  canViewSideChats: Schema.Boolean,
+});
+export type ThreadShareCapabilities = typeof ThreadShareCapabilities.Type;
+
+export const THREAD_SHARE_PRESET_CAPABILITIES: Readonly<
+  Record<Exclude<ThreadSharePreset, "custom">, ThreadShareCapabilities>
+> = {
+  viewer: {
+    canSendDirectly: false,
+    runtimeModeCeiling: "approval-required",
+    canApproveToolCalls: false,
+    canInteractWithCanvases: false,
+    canViewSubagents: true,
+    canViewCommandOutputAndDiffs: true,
+    canViewSideChats: false,
+  },
+  commenter: {
+    canSendDirectly: false,
+    runtimeModeCeiling: "approval-required",
+    canApproveToolCalls: false,
+    canInteractWithCanvases: false,
+    canViewSubagents: true,
+    canViewCommandOutputAndDiffs: true,
+    canViewSideChats: false,
+  },
+  collaborator: {
+    canSendDirectly: true,
+    runtimeModeCeiling: "inherit",
+    canApproveToolCalls: false,
+    canInteractWithCanvases: true,
+    canViewSubagents: true,
+    canViewCommandOutputAndDiffs: true,
+    canViewSideChats: false,
+  },
+};
+
+export const AuthSessionThreadScope = Schema.Struct({
+  shareId: TrimmedNonEmptyString,
+  threadId: TrimmedNonEmptyString,
+  preset: ThreadSharePreset,
+  capabilities: ThreadShareCapabilities,
+});
+export type AuthSessionThreadScope = typeof AuthSessionThreadScope.Type;
+
+export const ThreadUserShareRecord = Schema.Struct({
+  shareId: TrimmedNonEmptyString,
+  threadId: TrimmedNonEmptyString,
+  granteeUserId: TrimmedNonEmptyString,
+  granteeEmail: Schema.NullOr(TrimmedNonEmptyString),
+  granteeDisplayName: TrimmedNonEmptyString,
+  granteeAvatarUrl: Schema.NullOr(TrimmedNonEmptyString),
+  preset: ThreadSharePreset,
+  capabilities: ThreadShareCapabilities,
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+  revokedAt: Schema.NullOr(TrimmedNonEmptyString),
+  createdAt: TrimmedNonEmptyString,
+  updatedAt: TrimmedNonEmptyString,
+});
+export type ThreadUserShareRecord = typeof ThreadUserShareRecord.Type;
+
+export const ThreadUserShareListInput = Schema.Struct({
+  threadId: TrimmedNonEmptyString,
+});
+export type ThreadUserShareListInput = typeof ThreadUserShareListInput.Type;
+
+export const ThreadUserShareListResult = Schema.Struct({
+  shares: Schema.Array(ThreadUserShareRecord),
+});
+export type ThreadUserShareListResult = typeof ThreadUserShareListResult.Type;
+
+export const ThreadUserShareUpsertInput = Schema.Struct({
+  shareId: Schema.optionalKey(TrimmedNonEmptyString),
+  threadId: TrimmedNonEmptyString,
+  granteeUserId: TrimmedNonEmptyString,
+  granteeEmail: Schema.NullOr(TrimmedNonEmptyString),
+  granteeDisplayName: TrimmedNonEmptyString,
+  granteeAvatarUrl: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  preset: ThreadSharePreset,
+  capabilities: ThreadShareCapabilities,
+  expiresAt: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type ThreadUserShareUpsertInput = typeof ThreadUserShareUpsertInput.Type;
+
+export const ThreadUserShareUpsertResult = Schema.Struct({
+  share: ThreadUserShareRecord,
+  relaySynced: Schema.Boolean,
+});
+export type ThreadUserShareUpsertResult = typeof ThreadUserShareUpsertResult.Type;
+
+export const ThreadUserShareRevokeInput = Schema.Struct({
+  shareId: TrimmedNonEmptyString,
+});
+export type ThreadUserShareRevokeInput = typeof ThreadUserShareRevokeInput.Type;
+
+export const ThreadUserShareRevokeResult = Schema.Struct({
+  revoked: Schema.Boolean,
+  revokedSessions: Schema.Number,
+  relaySynced: Schema.Boolean,
+});
+export type ThreadUserShareRevokeResult = typeof ThreadUserShareRevokeResult.Type;
+
+export const ThreadSharePresenceParticipant = Schema.Struct({
+  userId: TrimmedNonEmptyString,
+  displayName: TrimmedNonEmptyString,
+});
+export type ThreadSharePresenceParticipant = typeof ThreadSharePresenceParticipant.Type;
+
+export const ThreadSharePresenceInput = Schema.Struct({
+  threadId: TrimmedNonEmptyString,
+});
+export type ThreadSharePresenceInput = typeof ThreadSharePresenceInput.Type;
+
+export const ThreadSharePresenceResult = Schema.Struct({
+  participants: Schema.Array(ThreadSharePresenceParticipant),
+});
+export type ThreadSharePresenceResult = typeof ThreadSharePresenceResult.Type;
+
+export class ThreadUserShareError extends Schema.TaggedError<ThreadUserShareError>()(
+  "ThreadUserShareError",
+  {
+    message: Schema.String,
+  },
+) {}

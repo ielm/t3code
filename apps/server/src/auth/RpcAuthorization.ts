@@ -6,6 +6,8 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
+  type AuthSessionThreadScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -280,6 +282,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.authUpsertEnvironmentGrant]: AuthAccessWriteScope,
   [WS_METHODS.authRevokeEnvironmentGrant]: AuthAccessWriteScope,
   [WS_METHODS.authListAccessAuditLog]: AuthAccessReadScope,
+  [WS_METHODS.threadSharesList]: AuthAccessReadScope,
+  [WS_METHODS.threadSharesUpsert]: AuthAccessWriteScope,
+  [WS_METHODS.threadSharesRevoke]: AuthAccessWriteScope,
+  [WS_METHODS.threadSharesPresence]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {
@@ -391,6 +397,101 @@ const requiredScopesForRpcCall = (
     : scopes;
 };
 
+const THREAD_SCOPED_ALLOWED_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.serverGetConfig,
+  WS_METHODS.serverReportClientActivity,
+  WS_METHODS.subscribeServerConfig,
+  WS_METHODS.subscribeServerLifecycle,
+  WS_METHODS.threadSharesPresence,
+  WS_METHODS.subscribeCanvases,
+  WS_METHODS.canvasCall,
+  WS_METHODS.assetsCreateUrl,
+  ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+  ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
+  ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+  ORCHESTRATION_V2_WS_METHODS.getTurnDiff,
+  ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff,
+  ORCHESTRATION_V2_WS_METHODS.getThreadFamily,
+  ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
+  ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata,
+  ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
+  ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+]);
+
+function threadScopeAuthorizationError(message: string) {
+  return new EnvironmentAuthorizationError({
+    message,
+    ...authScopeRequiredResponse(AuthOrchestrationReadScope),
+  });
+}
+
+function checkThreadScopedRpcCall(
+  threadScope: AuthSessionThreadScope,
+  method: string,
+  payload: unknown,
+): EnvironmentAuthorizationError | null {
+  if (!THREAD_SCOPED_ALLOWED_METHODS.has(method)) {
+    return threadScopeAuthorizationError(`This shared-thread session cannot invoke ${method}.`);
+  }
+  const record =
+    typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>) : null;
+  const targetThreadId =
+    record && typeof record.threadId === "string"
+      ? record.threadId
+      : record && typeof record.targetThreadId === "string"
+        ? record.targetThreadId
+        : record && typeof record.parentThreadId === "string"
+          ? record.parentThreadId
+          : null;
+  if (targetThreadId !== null && targetThreadId !== threadScope.threadId) {
+    return threadScopeAuthorizationError(
+      `This session is restricted to thread ${threadScope.threadId}.`,
+    );
+  }
+  if (
+    (method === ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput ||
+      method === ORCHESTRATION_V2_WS_METHODS.getTurnDiff ||
+      method === ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff) &&
+    !threadScope.capabilities.canViewCommandOutputAndDiffs
+  ) {
+    return threadScopeAuthorizationError(
+      "This shared-thread session does not have permission to view command output or diffs.",
+    );
+  }
+  if (method === WS_METHODS.canvasCall && !threadScope.capabilities.canInteractWithCanvases) {
+    return threadScopeAuthorizationError("This shared-thread session has read-only canvas access.");
+  }
+  if (method === ORCHESTRATION_V2_WS_METHODS.dispatchCommand) {
+    const commandType = record && typeof record.type === "string" ? record.type : "";
+    if (commandType === "message.dispatch") {
+      if (!threadScope.capabilities.canSendDirectly) {
+        return threadScopeAuthorizationError(
+          "This shared-thread session does not have permission to send messages directly.",
+        );
+      }
+      return null;
+    }
+    if (commandType === "approval.respond" || commandType === "user-input.respond") {
+      if (!threadScope.capabilities.canApproveToolCalls) {
+        return threadScopeAuthorizationError(
+          "This shared-thread session does not have permission to approve tool calls.",
+        );
+      }
+      return null;
+    }
+    if (commandType === "run.interrupt") {
+      if (!threadScope.capabilities.canSendDirectly) {
+        return threadScopeAuthorizationError("This shared-thread session cannot interrupt turns.");
+      }
+      return null;
+    }
+    return threadScopeAuthorizationError(
+      `This shared-thread session cannot dispatch ${commandType || "that command"}.`,
+    );
+  }
+  return null;
+}
+
 /**
  * `onAuthorized` runs once after an authorized request succeeds; for a stream
  * RPC, that is when the stream completes. Every RPC passes through here, so it
@@ -399,8 +500,13 @@ const requiredScopesForRpcCall = (
 export const layer = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   onAuthorized?: (method: string, payload: unknown) => Effect.Effect<void>,
+  threadScope?: AuthSessionThreadScope,
 ) =>
   Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) => {
+    if (threadScope !== undefined) {
+      const denied = checkThreadScopedRpcCall(threadScope, rpc._tag, payload);
+      if (denied !== null) return Effect.fail(denied);
+    }
     const requiredScopes = requiredScopesForRpcCall(rpc._tag, payload);
     const requiredScope = requiredScopes.find((scope) => !scopes.includes(scope));
     if (requiredScope !== undefined) return Effect.fail(rpcAuthorizationError(requiredScope));

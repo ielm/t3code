@@ -17,12 +17,15 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import {
   acceptManagedRelayEnvironmentGrantCommand,
+  acceptManagedRelaySharedThreadCommand,
   declineManagedRelayEnvironmentGrantCommand,
+  declineManagedRelaySharedThreadCommand,
   updateManagedRelayAccountPreferencesCommand,
   useManagedRelayAccountPreferences,
   useManagedRelayEnvironments,
   useManagedRelayEnvironmentsCatalog,
   useManagedRelayPeople,
+  useManagedRelaySharedThreads,
 } from "../cloud/managedRelayState";
 import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
 import { relayEnvironmentDiscovery } from "../../state/relay";
@@ -64,6 +67,7 @@ function ConfiguredSettingsAuthRouteScreen() {
   const navigation = useNavigation();
   const managedEnvironments = useManagedRelayEnvironments();
   const relayCatalog = useManagedRelayEnvironmentsCatalog();
+  const sharedThreadsQuery = useManagedRelaySharedThreads();
   const peopleQuery = useManagedRelayPeople();
   const preferencesQuery = useManagedRelayAccountPreferences();
   const updatePreferences = useAtomCommand(updateManagedRelayAccountPreferencesCommand, {
@@ -73,6 +77,12 @@ function ConfiguredSettingsAuthRouteScreen() {
     reportFailure: false,
   });
   const declineInvite = useAtomCommand(declineManagedRelayEnvironmentGrantCommand, {
+    reportFailure: false,
+  });
+  const acceptSharedThread = useAtomCommand(acceptManagedRelaySharedThreadCommand, {
+    reportFailure: false,
+  });
+  const declineSharedThread = useAtomCommand(declineManagedRelaySharedThreadCommand, {
     reportFailure: false,
   });
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refreshAfterMutation, {
@@ -146,9 +156,24 @@ function ConfiguredSettingsAuthRouteScreen() {
   const circles = peopleQuery.data?.circles ?? [];
   const sharedMachines = relayCatalog.data?.shared ?? [];
   const pendingInvites = relayCatalog.data?.pendingInvites ?? [];
+  const sharedThreads = sharedThreadsQuery.data?.shared ?? [];
+  const pendingThreadInvites = sharedThreadsQuery.data?.pendingInvites ?? [];
   const requireShareApproval = preferencesQuery.data
     ? !preferencesQuery.data.autoAcceptShares
     : false;
+
+  const handleRespondThreadInvite = async (shareId: string, action: "accept" | "decline") => {
+    if (!sharedThreadsQuery.accountId) return;
+    setRespondingInviteId(shareId);
+    const result =
+      action === "accept"
+        ? await acceptSharedThread({ accountId: sharedThreadsQuery.accountId, shareId })
+        : await declineSharedThread({ accountId: sharedThreadsQuery.accountId, shareId });
+    setRespondingInviteId(null);
+    if (result._tag === "Success") {
+      sharedThreadsQuery.refresh();
+    }
+  };
 
   const handleToggleRequireApproval = async (nextRequired: boolean) => {
     if (!preferencesQuery.accountId) return;
@@ -298,6 +323,60 @@ function ConfiguredSettingsAuthRouteScreen() {
                   </View>
                 </View>
               </View>
+            ))}
+          </SettingsSection>
+        ) : null}
+
+        {pendingThreadInvites.length > 0 ? (
+          <SettingsSection title={gt`Pending thread invites`}>
+            {pendingThreadInvites.map((invite) => (
+              <View
+                key={invite.shareId}
+                collapsable={false}
+                className="gap-2.5 border-b border-border/40 px-4 py-3.5 last:border-b-0"
+              >
+                <View collapsable={false} className="gap-0.5">
+                  <Text className="text-sm font-semibold text-foreground">
+                    {invite.threadTitle}
+                  </Text>
+                  <Text className="text-xs text-foreground-muted">
+                    {gt`Shared by ${{ owner: invite.ownerDisplayName }} · ${{ role: invite.role }}`}
+                  </Text>
+                </View>
+                <View collapsable={false} className="flex-row gap-2">
+                  <View collapsable={false} className="flex-1">
+                    <Button
+                      label={gt`Decline`}
+                      tone="secondary"
+                      fullWidth
+                      disabled={respondingInviteId === invite.shareId}
+                      onPress={() => void handleRespondThreadInvite(invite.shareId, "decline")}
+                    />
+                  </View>
+                  <View collapsable={false} className="flex-1">
+                    <Button
+                      label={gt`Accept`}
+                      fullWidth
+                      loading={respondingInviteId === invite.shareId}
+                      onPress={() => void handleRespondThreadInvite(invite.shareId, "accept")}
+                    />
+                  </View>
+                </View>
+              </View>
+            ))}
+          </SettingsSection>
+        ) : null}
+
+        {sharedThreads.length > 0 ? (
+          <SettingsSection title={gt`Shared threads`}>
+            {sharedThreads.map((shared) => (
+              <SettingsRow
+                key={shared.shareId}
+                icon="bubble.left.and.bubble.right"
+                label={shared.threadTitle}
+                value={gt`${{ owner: shared.ownerDisplayName }} · ${{ role: shared.role }}`}
+                valuePosition="below"
+              />
             ))}
           </SettingsSection>
         ) : null}
