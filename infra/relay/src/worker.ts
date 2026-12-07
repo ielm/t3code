@@ -72,6 +72,7 @@ import * as ApnsDeliveries from "./agentActivity/ApnsDeliveries.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";
+import * as HostRequests from "./environments/HostRequests.ts";
 import * as EnvironmentPublishSignatures from "./environments/EnvironmentPublishSignatures.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
@@ -117,6 +118,7 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
   RelayHttpApi.layerAdminApi,
+  RelayHttpApi.layerHostEnrollmentApi,
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
@@ -237,6 +239,16 @@ export const layer = Api.make(
       },
     });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
+    const hostRequestCreateRateLimit = yield* Cloudflare.RateLimit(
+      "HOST_REQUEST_CREATE_RATE_LIMIT",
+      {
+        namespaceId: 1004,
+        simple: {
+          limit: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.limit,
+          period: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.periodSeconds,
+        },
+      },
+    );
     const mobileTelemetryBindings =
       observability === null
         ? null
@@ -343,7 +355,14 @@ export const layer = Api.make(
       Layer.provideMerge(MobileRegistrations.layer),
       Layer.provideMerge(AgentActivityPublisher.layer),
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(EnvironmentLinker.layer),
+      Layer.provideMerge(
+        HostRequests.layer.pipe(
+          Layer.provideMerge(EnvironmentLinker.layer),
+          Layer.provideMerge(
+            Layer.mergeAll(HostRequests.layerStore, HostRequests.layerClerkAccountAddresses),
+          ),
+        ),
+      ),
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
@@ -448,6 +467,12 @@ export const layer = Api.make(
       allowHook: allowWith(hookRateLimit),
       allowEndpoint: allowWith(hookEndpointRateLimit),
     });
+    const layerHostRequestRateLimiter = Layer.succeed(HostRequests.HostRequestRateLimiter, {
+      allowCreate: allowWith(
+        hostRequestCreateRateLimit,
+        "relay.host_requests.rate_limiter_failed_open",
+      ),
+    });
 
     const layerMobileTelemetry =
       mobileTelemetryBindings === null
@@ -525,7 +550,7 @@ export const layer = Api.make(
           );
 
     const layerApp = Layer.mergeAll(
-      layerRelayApi,
+      layerRelayApi.pipe(Layer.provide(layerHostRequestRateLimiter)),
       HookForwarder.layerApi.pipe(
         Layer.provide(HookForwarder.layer),
         Layer.provide(layerHookRateLimiter),
@@ -590,6 +615,9 @@ export const layer = Api.make(
               DeliveryAttempts.DeliveryAttempts.pipe(
                 Effect.flatMap((attempts) => attempts.pruneExpired),
               ),
+            ),
+            Effect.andThen(
+              HostRequests.HostRequests.pipe(Effect.flatMap((requests) => requests.pruneExpired)),
             ),
             Effect.catchCause((cause) =>
               Cause.hasInterrupts(cause)

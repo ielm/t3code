@@ -21,10 +21,12 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { HostRequestsSection } from "./HostRequestsSection";
 import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,
   useManagedRelayEnvironmentsCatalog,
+  useManagedRelayHostRequests,
 } from "./managedRelayState";
 
 function linkedAtLabel(value: string, locale: string, resolve: MessageResolver): string {
@@ -66,6 +68,7 @@ export function T3ConnectProfilePage() {
   const environmentsState = useManagedRelayEnvironments();
   const catalogState = useManagedRelayEnvironmentsCatalog();
   const sharedMachines = catalogState.data?.shared ?? [];
+  const hostRequests = useManagedRelayHostRequests();
   const deregisterEnvironment = useAtomCommand(deregisterManagedRelayEnvironmentCommand, {
     reportFailure: false,
   });
@@ -165,10 +168,14 @@ Trace ID: ${{ traceId }}`
       refreshControl={
         <RefreshControl
           refreshing={environmentsState.isPending && environmentsState.data !== null}
-          onRefresh={environmentsState.refresh}
+          onRefresh={() => {
+            environmentsState.refresh();
+            hostRequests.refresh();
+          }}
         />
       }
     >
+      <HostRequestsSection />
       <ClerkSectionHeader>{gt`Registered servers`}</ClerkSectionHeader>
 
       {environmentsState.error ? (

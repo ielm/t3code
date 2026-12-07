@@ -349,7 +349,7 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest EventSource stream and closes it on cleanup
   useEffect(() => {
     const source = new EventSource(
-      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
+      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&compactTurnItems=1&dedupeBodies=1&compactIds=1`,
     );
     source.addEventListener("message", (message) => {
       const event = parseGuestStreamEvent(message.data);
@@ -914,8 +914,13 @@ function GuestComposer({
     }
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Same as the app composer: Enter sends, Shift+Enter adds a line, IME composition is left alone.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // Same as the app composer: Enter sends, Shift/Alt+Enter and IME composition are left alone.
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.nativeEvent.isComposing
+    ) {
       event.preventDefault();
       if (!event.repeat) void send();
     }

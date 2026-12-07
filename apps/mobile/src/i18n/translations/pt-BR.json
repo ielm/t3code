@@ -1,4 +1,6 @@
 {
+  "20bcb51b72f81d18": "Carregar mesmo assim",
+  "ff043b6f11a3c75e": "Este arquivo é grande demais para a prévia.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",
@@ -317,6 +319,17 @@
   "79be67c8885af022": "Reconectar",
   "d3525873a1d4f72a": "Nova aba",
   "25ac3bfd75b701a9": ["Novo dispositivo conectado a ", ["environment"]],
+  "eafabd7f251f7a5b": [
+    "Novo dispositivo conectado a ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ambiente"],
+        "other": [["count"], " ambientes"]
+      }
+    ]
+  ],
   "dc169b011b0738a6": [
     ["device"],
     " se conectou pelo ",
@@ -335,6 +348,25 @@
     " pelo ",
     ["product"],
     ". Se não foi você, remova-os em Configurações → Acesso no T3 Code desse computador."
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " se conectou pelo ",
+    ["product"],
+    ". Se não foi você, remova-o em Configurações → Acesso no T3 Code de cada computador."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dispositivo se conectou"],
+        "other": [["count"], " dispositivos se conectaram"]
+      }
+    ],
+    " pelo ",
+    ["product"],
+    ". Se não foi você, remova-os em Configurações → Acesso no T3 Code de cada computador."
   ],
   "1b724aa461039271": "Negar",
   "24cb27df6ff1c9fc": "Aprovar",
@@ -437,13 +469,12 @@
   "0510d67033913b3f": "Não foi possível navegar por este ZIP",
   "af8f2a96e9672196": [["error"], " Salve o ZIP para abri-lo em outro app."],
   "7fcd2323ff2d0db8": "Ele pode estar incompleto ou danificado. Salve o ZIP para abri-lo em outro app.",
-  "ff043b6f11a3c75e": "Este arquivo é grande demais para a prévia.",
+  "c93f1b3dfbe58a92": "Grande demais para navegar aqui",
   "b401dc3c2f7e61bb": "Não foi possível baixar este ZIP",
   "8c18fd07bd45995d": "Verifique a conexão com este ambiente e tente novamente.",
   "da7046455e7d4ecb": "Abrindo ZIP...",
   "ea130b171ebcb8cd": "Download cancelado",
   "bde787813659d239": "O ZIP não foi baixado. Tente novamente para listar os arquivos dele.",
-  "20bcb51b72f81d18": "Carregar mesmo assim",
   "fecb660d5f347ef9": "Salvar ZIP",
   "1b3dad9b33723237": [
     [
@@ -470,7 +501,6 @@
     ]
   ],
   "dacf5e91681c0bf1": "Voltar",
-  "c93f1b3dfbe58a92": "Grande demais para navegar aqui",
   "e484739922d1e141": [
     "As prévias param em ",
     ["size"],
@@ -540,6 +570,8 @@
     ]
   ],
   "1c4e9b198e796a3b": "Lista",
+  "ec7b0cdfbad3781b": "Pesquisas recentes",
+  "864ca44018ff0359": "Limpar histórico de pesquisa",
   "9b5fb6b0463a9e37": "Ambiente",
   "51bac5d7ec223674": "Todos os ambientes",
   "e5680bbaf9f83c44": "Projeto",
@@ -628,22 +660,37 @@
   ],
   "1f2a2df3d9d79339": [["section"], " (", ["count"], ")"],
   "d5b0e09ba936e07b": "Trabalhando",
-  "eb9aaa1c6dc69dd7": [["label"], " (", ["count"], ")"],
+  "9d9449dceadb1b2c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mostrar mais ", ["count"]],
+        "other": ["Mostrar mais ", ["count"]]
+      }
+    ]
+  ],
   "9b51a3499fc09585": "Personalizado…",
+  "9f6b439458af058c": "Conectando",
+  "6709f3d2bb833134": "Reconectando",
+  "7ca97056e5a14fad": "Offline",
   "eaea9892f463184a": "Aprovação",
   "6e1d559a3856612e": "Resposta",
   "9c1bd163f5d267d7": "Pedido",
+  "a7c7e020c4e22e3b": "Configurando",
+  "a64bf8a49e0b84ca": "Trabalhando",
+  "9842880493c5d4b3": "Aguardando",
   "9a8534c8e2ca9b28": "Limitada",
+  "ceaaa8a697aee9fd": "Meta",
   "52faf41995975ee3": "Pronta",
   "b5c3f1ccd2e94ddb": "Você:",
   "94b8ad6efba40687": "Agente:",
-  "ceaaa8a697aee9fd": "Meta",
+  "3b5b5a99c61ce092": "Despertou",
   "1afc6188772d29dd": "Não foi possível adiar a thread",
   "feb74aaaa671c005": "Esse horário já passou. Escolha outro horário.",
   "ac0e7f48d9a9bd7e": "Adiar",
   "b457763e63509c34": ["Escolha até quando adiar ", ["title"]],
   "ec4f6e28432c3506": "Adiar até",
-  "3b5b5a99c61ce092": "Despertou",
   "d49a2e7210b8429e": "Arquivar",
   "b824dc7196e552ef": ["Arquivar ", ["title"]],
   "9a51a5f0242574c1": "Despertar",
@@ -843,6 +890,7 @@
   "255cee0e782b345c": "Nova thread em…",
   "a98430e73239726f": "Adicionar projeto",
   "534ca1f3a56c84db": "Abrir configurações",
+  "0e3278a840d97202": "Linhas das conversas",
   "03bc8a7318d5c286": "Gerenciar ambientes",
   "c1d65ff684515b18": "Tarefas agendadas",
   "6c6f3fe0e66aed59": "Uso",
@@ -2161,7 +2209,6 @@
   "82d9625338708d43": "Abrir Ajustes",
   "01b45ad6a6f25940": "QR code inválido",
   "67fd501fd7aa6a46": "O QR code escaneado não foi reconhecido.",
-  "9f6b439458af058c": "Conectando",
   "43f4881f5172b3f8": "Toque para escanear",
   "fe7ed9a799b19956": [
     "Escaneie o código de ",
@@ -2305,8 +2352,6 @@
     ["product"],
     ". Os detalhes do túnel são atualizados automaticamente."
   ],
-  "4511b9ef8154582f": "Rótulo",
-  "85ef3a0deeaf2ece": "Meu MacBook",
   "cecfa113874fcc15": "Disponível · Relay online",
   "f2435b5aff67d882": "O relay está offline.",
   "8c90379238e33099": "Disponível · Verificando o status do relay...",
@@ -2837,12 +2882,26 @@
   "11cb5459b77fda28": "code size",
   "561e086ad1cd4960": "quebra de palavras",
   "77072a4b6cb262b4": "terminal size",
-  "0e3278a840d97202": "Linhas das conversas",
   "66e03177c1329f70": "lista de conversas",
+  "3e329da54aafd2e2": "personalizar",
+  "0e1cd5ee92d5ed0c": "layout",
   "408d9b5a26f442ea": "row layout",
+  "35434155d8f79898": "barra lateral",
+  "632bb9aa6f51568a": "cartão",
+  "67a361bd7daa857e": "branch",
+  "b2be01ab9cd39f49": "worktree",
+  "b3fbb70881591bcc": "nome do projeto",
+  "e4a4479ddf39a081": "ambiente",
+  "49e19ccac406b144": "máquina",
+  "9bc8966d1eed635d": "pull request",
+  "58482cb7c4347e82": "issues",
+  "951f03c1893551ea": "provedor",
+  "b11b50911cfd025d": "agentes",
+  "517bce632fda3004": "subagentes",
+  "362e364a5e90281f": "spacer",
+  "543dbea675886ae9": "ocultar",
   "4b115c9985529af1": "altura da linha",
   "a767e7723bf50c59": "density",
-  "362e364a5e90281f": "spacer",
   "b8bb7c3bbe8631d1": "Abas de navegação",
   "ee30bebc98b8ed97": "tab bar",
   "caca33642c7a381d": "ordem das abas",
@@ -2888,7 +2947,6 @@
   "0be5e0749250664d": "créditos de agentes",
   "2afe441fe47f1267": "branch padrão",
   "3a572375d74f0cb9": "fazer pull automaticamente",
-  "b2be01ab9cd39f49": "worktree",
   "5db0520e5047df6e": "nomenclatura de branches",
   "99bb2928628f0d6e": "prefixo de branch",
   "e1bf0806ee9ffbe2": "submódulos",
@@ -3040,16 +3098,17 @@
   "0406a08168fb1f93": "Meio",
   "a115c2a37255cde3": "Base",
   "8675caa4e8cd50ba": "Oculto",
-  "982f001ae8ae0e6c": "Adicionar fluxos de trabalho dinâmicos ao app móvel",
+  "21a55baa48b25330": "Estação de trabalho",
   "13bd2f6aaa42b18b": "Mac do estúdio",
-  "a8c4fb20a2f35c12": "Corrigir a verificação de deploy instável",
-  "0a1c9427cbd01f9d": "Pergunta rápida sobre a barra lateral",
+  "a5a2854d7f3271de": "Aleatório",
   "14860e8cd952d1ca": "Move left",
   "fd3cae74f96bbb15": "Move right",
   "5494c0c76b288c83": ["Move to ", ["line"]],
   "a5c5e9a93731c110": "Remove spacer",
   "6f46d1e4a4a928c3": "Hide",
   "a13bc493a12e15a3": "Prévia",
+  "5ad5aa4104cfe16f": "Vários ambientes",
+  "0d53796ea75b937d": "Um ambiente",
   "c68cec0232ee1b47": "Layout",
   "3148c58704cd8838": "Tap any item to move it between lines, reorder it, or change its style.",
   "847b42ce4976b73a": "No hidden items",
@@ -3431,6 +3490,7 @@
   "6cd96f5df77bdddd": "abaixo do ritmo",
   "0d005f86cce397b6": "Este provedor não informa limites no momento.",
   "809a44f7d19a7a67": "Gerenciar uso",
+  "6742616f8bdf1698": ["Fork de ", ["title"]],
   "df92dd799e6892c1": "Não foi possível confirmar a ramificação",
   "56ecc44609d48e5f": "Reconecte e verifique a lista de threads antes de tentar novamente.",
   "99cecd2c46bc6ed7": "Ramificação criada",
@@ -3763,6 +3823,7 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " abertos · ", ["linked"], " vinculados"],
+  "e24e37b097fc521a": ["Abrir no ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
       "count",
@@ -5670,26 +5731,6 @@
       }
     ]
   ],
-  "510ef977097164fd": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Used canvas ", ["count"], " time"],
-        "other": ["Used canvas ", ["count"], " times"]
-      }
-    ]
-  ],
-  "f1b72b8845327336": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tried to use canvas ", ["count"], " time"],
-        "other": ["Tried to use canvas ", ["count"], " times"]
-      }
-    ]
-  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7002,6 +7043,7 @@
   "064952735a6b1186": "Espaçador",
   "671bbeb40c37e051": "Adicionar fluxos de trabalho dinâmicos ao app móvel",
   "2e109cbe2e177777": "Pergunta rápida sobre a barra lateral",
+  "a8c4fb20a2f35c12": "Corrigir a verificação de deploy instável",
   "d55514f06c3526dd": "Renomear as seções de configurações",
   "5a71c832489d5820": "Acelerar o cache de build",
   "b069ded57ef01684": "Revisar os textos de boas-vindas",
@@ -7209,7 +7251,6 @@
   "9e0bfb0117e752dd": "A URL do ambiente é inválida.",
   "78b74c9039fcde9a": "Só é possível editar ambientes bearer salvos.",
   "3aebd53b885b54da": "A credencial bearer salva não está disponível.",
-  "91944040850cf263": "O rótulo do ambiente não pode ficar vazio.",
   "b621c5f18bf15dbe": [
     "Atualize o T3 Code em ",
     ["host"],
@@ -7217,7 +7258,6 @@
   ],
   "eb5348123c451d7e": [["host"], " não voltou em uma versão compatível do T3 Code."],
   "967e098b5f1cd486": "Disponível",
-  "7ca97056e5a14fad": "Offline",
   "e5178e2feb17b236": "Conectando...",
   "fc6c336587b4276a": "Aguardando aprovação no host",
   "ad23f0f364e5ddc1": ["Falha ao conectar. Reconectando... Motivo: ", ["error"]],
@@ -7235,7 +7275,6 @@
     ", que já está salvo. Adicione-o como uma rota nas configurações desse ambiente."
   ],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
-  "29c315e16c5b92cc": "Ambientes do T3 Connect não podem ser renomeados aqui.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
   "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
   "05d5d32d5a866e9e": "Tailscale HTTPS",
@@ -7375,15 +7414,6 @@
   "aac81e62cf8cd19b": "A consulta do vínculo com o T3 Chat no relay atingiu o tempo limite.",
   "fd16edb8e14be650": "A solicitação de vínculo com o T3 Chat no relay atingiu o tempo limite.",
   "3757a7e7e6614061": "A desvinculação do T3 Chat no relay atingiu o tempo limite.",
-  "6cb52952f8833ec4": "Portal people directory lookup timed out.",
-  "de2409a70eaf8f4a": "Portal person email lookup timed out.",
-  "2ab991173e7a7b08": "Portal account preferences lookup timed out.",
-  "a8489eb3a16fb0fd": "Portal account preferences update timed out.",
-  "383f40ad5b61e00b": "Shared environment invite acceptance timed out.",
-  "e00ea7a1a6857015": "Shared environment invite decline timed out.",
-  "8055d59340b6009f": "Shared thread listing timed out.",
-  "fc929b8e19a163e2": "Shared thread invite acceptance timed out.",
-  "dff4fb22c1eaa4f7": "Shared thread invite decline timed out.",
   "3972e190f347696f": "A URL do relay precisa ser uma origem HTTPS absoluta e segura.",
   "ea5ada135b0ccf17": "Não foi possível trocar o token de acesso DPoP do relay.",
   "737d3906ffff5cc6": "Não foi possível trocar o token de acesso DPoP do relay:",
@@ -7415,24 +7445,6 @@
   "2a84feba2a5a0f50": "Não foi possível iniciar a vinculação com o T3 Chat:",
   "2574c185a04794cc": "Não foi possível desvincular a conta do T3 Chat.",
   "9aede2e3f482a399": "Não foi possível desvincular a conta do T3 Chat:",
-  "991c27c06b5664e4": "Could not load Portal people.",
-  "32537ba1e7a8087a": "Could not load Portal people:",
-  "28d6496e74abdf73": "Could not look up that person.",
-  "3a502c65b30cafbf": "Could not look up that person:",
-  "72f3d79568921ce1": "Could not load Portal account preferences.",
-  "cee6ae8e32f10783": "Could not load Portal account preferences:",
-  "f2dd43480bae502e": "Could not update Portal account preferences.",
-  "68f6e33670221e1f": "Could not update Portal account preferences:",
-  "4657dd1f0bb890bf": "Could not accept the shared environment invite.",
-  "21bdb86318865325": "Could not accept the shared environment invite:",
-  "6aca6c0ad7f525a7": "Could not decline the shared environment invite.",
-  "e7d2d02d6a9e9fcb": "Could not decline the shared environment invite:",
-  "869adf70a605656d": "Could not load shared threads.",
-  "052ac19be642b682": "Could not load shared threads:",
-  "3f9a8eef7b05414a": "Could not accept the shared thread invite.",
-  "eff9535c7b2b6c59": "Could not accept the shared thread invite:",
-  "cb59889736a5824d": "Could not decline the shared thread invite.",
-  "f32e7369db344e31": "Could not decline the shared thread invite:",
   "732a89aba392f0e2": "O relay concedeu escopos inesperados ao token de acesso DPoP.",
   "5f452876d6f22e93": "Não foi possível criar a prova DPoP do token do relay.",
   "5ccb5d6ac62fb4c4": "Não foi possível criar a prova DPoP da solicitação ao relay.",
@@ -7442,9 +7454,6 @@
   "5dcd1920bf4390e5": "Entre no T3 Connect antes de cancelar o registro de um ambiente.",
   "90eecee7de5a621f": "Entre no T3 Connect antes de vincular o T3 Chat.",
   "165d0f587b040a74": "Entre no T3 Connect antes de desvincular o T3 Chat.",
-  "79dd393a27b7bd02": "Sign in to Portal before looking up people.",
-  "d8412ca5b6d9e39a": "Sign in to Portal before updating account preferences.",
-  "e3d8ac873b102d51": "Sign in to Portal before responding to a shared environment invite.",
   "4ab74e5b04bcbbdb": "Entre no T3 Connect antes de carregar os dados do relay.",
   "f50c2c167df8c59e": "Não foi possível carregar os dados do T3 Connect.",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
@@ -8175,7 +8184,6 @@
   "89e943b7b71b1bef": "Esta conexão não tem acesso ao diagnóstico e ao uso.",
   "9f57a1daf0a75a15": "Histórico de sessões e login",
   "a8c1a1e41c6653b5": "Banco de dados de uso e chave do Go",
-  "a3bf51268bc1a6eb": "Histórico de conversas",
   "38d3b175ee996092": "Uso da conta obtido da Cursor",
   "991b6ef93df44316": "Histórico de sessões",
   "ffe2543835965fb9": ["Atualizando ", ["provider"], "…"],
@@ -10318,7 +10326,6 @@
   "cf063d4a1ffd5c6e": "Este comentário deixa a mensagem longa demais para enviar. Encurte-o para salvar e fechar.",
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Preview",
-  "11d80d67a8861a8c": "Beta",
   "72204cfcf2944f48": "Controle móvel dos seus ambientes de programação ativos",
   "4dff75c6cde64b6e": "T3 Code, Threads",
   "fef8fba3d31d6e90": ["Tentar enviar ", ["name"], " novamente"],
@@ -10885,7 +10892,6 @@
   "25ea9413fd563724": "Falha ao parear com o ambiente.",
   "ba2b444c4aebc6ec": "Esta conexão não pode atualizar o branch da thread.",
   "9ca21d8f7622f31a": "Os anexos não estão prontos",
-  "42e35a6d1296e101": "Anexos demais",
   "e8e508394f9ae7ab": "Aguarde os envios terminarem ou tente novamente os que falharam.",
   "7f900c33fec31cf9": [
     [
@@ -10910,6 +10916,7 @@
   "ee73f305272c8fa9": "Não foi possível salvar a mensagem da fila",
   "023ea5007bca3f66": "Aguarde a conclusão das alterações no rascunho antes de salvar.",
   "452f59906fb9d03b": "Adicione uma mensagem",
+  "42e35a6d1296e101": "Anexos demais",
   "84c79b5ed7054100": "Mensagem na fila não atualizada",
   "d73ffe0a484114e2": [
     "Uma mensagem da fila não pode ir para um chat paralelo. Remova ",
@@ -11007,65 +11014,8 @@
       "t": "s"
     }
   },
-  "76cd90d3da00dc74": "The environment returned an unusable canvas address.",
-  "83767b4cb07d924e": "Could not open canvas",
-  "d573c9ea31c6102f": "Canvas saved",
-  "a9a5304a3de856a9": "Saved to this project's library.",
-  "ab4dde7c1a68708f": "Saved to your library.",
-  "57d80d4fc9836918": "Could not save canvas",
-  "cbf5e68b7a8b0614": "Project library",
-  "a88a5f313dac798f": "Saved",
-  "0dd5ea96a23420db": "Save to my library",
-  "09504bbd348eb023": "Save to project library",
-  "3d06c5c1fd078848": "Canvases",
-  "bad706cb42c1a0c5": "Close canvas",
-  "2c9c78ff43263910": "Switch canvas",
-  "83e11ba8bfa4cb34": "Open or save canvas",
-  "232a89eed29951c4": "Maximize canvas",
-  "ecf569141c1551f4": "Saved library",
-  "7b0f71ef8c88d3af": "No canvases yet",
-  "11f294916da49baa": "Ask the agent to open a canvas, or save one to your library on desktop.",
-  "34de70ccfeec00c3": "Canvas action not sent",
-  "37c0bc095d7745e6": "Canvas functions not enabled",
-  "48618bd174daa1e1": "Open a canvas",
-  "087be4f220cd9c0d": "Enabling…",
-  "4a28b56ab348075e": "Enable",
-  "94c4f3009c5576bc": "read",
-  "edcd2172c0976417": "change",
-  "fd3f18b1c0760708": "This canvas's functions are off",
-  "0f39f88799234a3f": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Open canvas",
-        "other": ["Open ", ["count"], " canvases"]
-      }
-    ]
-  ],
-  "3ca11df518f899db": "View and operate interactive canvases in this thread",
-  "dbfe42827251a8a0": {
-    "t": "Select",
-    "i": 1,
-    "d": {
-      "b": {
-        "singular": "One canvas",
-        "other": [
-          {
-            "i": 2,
-            "v": "v"
-          },
-          " canvases"
-        ]
-      },
-      "t": "s"
-    }
-  },
   "bb42e5259b4a0da4": "Ajuda a equipe do T3 Code a corrigir problemas de conexão. Os traces incluem tempos, tipos de erro, um ID desta sessão do app e a versão do app, nunca suas conversas, prompts ou código. Você pode mudar isso em Configurações > Sobre o T3 Code > Diagnóstico.",
   "303f9e0e53a6ce33": ["Ações de ", ["environment"]],
-  "19a154f306b3e55f": "Shared with me",
-  "6a50e27cb6e8b515": ["Shared by ", ["owner"], " · ", ["summary"]],
-  "c61a3427c18302d7": ["Shared by ", ["owner"]],
   "380ac33a4ff9f22e": "Carregando ambientes",
   "5db99c0d6e154509": "As conexões deste dispositivo são gerenciadas em Configurações.",
   "b5875c7ea9458719": [
@@ -11103,40 +11053,7 @@
   "35d3aee0a3844ea9": ["Remover ", ["environment"], " deste dispositivo"],
   "6e83fbbb615c4c51": "Mantenha pressionado para remover deste dispositivo",
   "607d719bf7cd6933": ["Ativar ", ["environment"]],
-  "667b9c14455291c7": "Portal Connect",
   "a35685d9ad9de747": "Carregando ambientes na nuvem vinculados.",
-  "3a7a00235a3f4da9": "All linked computers are already connected.",
-  "4d71ddff3fbe1177": "No linked computers yet. Open Portal on your Mac or PC, sign in, and turn on Portal Connect in Settings → Sharing & access.",
-  "eafabd7f251f7a5b": [
-    "Novo dispositivo conectado a ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ambiente"],
-        "other": [["count"], " ambientes"]
-      }
-    ]
-  ],
-  "264a434905bff2fe": [
-    ["device"],
-    " se conectou pelo ",
-    ["product"],
-    ". Se não foi você, remova-o em Configurações → Acesso no T3 Code de cada computador."
-  ],
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectou"],
-        "other": [["count"], " dispositivos se conectaram"]
-      }
-    ],
-    " pelo ",
-    ["product"],
-    ". Se não foi você, remova-os em Configurações → Acesso no T3 Code de cada computador."
-  ],
   "30da3cd3e5597bc9": "O que tentar",
   "561f8e3097bf9636": ["Recolher detalhes de ", ["environment"]],
   "e3bd74271920fc48": ["Expandir detalhes de ", ["environment"]],
@@ -11152,17 +11069,8 @@
     ["environment"],
     ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
   ],
-  "049b5893987d8769": "Direct pairing (LAN, Tailscale, or QR)",
-  "89e0adef81638704": "Connect directly over local Wi-Fi or Tailscale instead of Portal Connect.",
   "7faad0b047fe4aa9": "Escanear QR code",
-  "df9687f266ce81bd": "Scan the QR code from desktop Settings → Sharing & access",
-  "208af6b7e30ef91a": "Sign in to Portal",
-  "c2992c0f1e85b4c6": "Direct pairing (LAN, Tailscale, or QR)",
-  "32cbbfb82cd048b2": "Or enter address manually",
-  "27b770d3402abfa2": "Advanced",
   "5aecefdf7630f733": "Toque para escanear",
-  "528a802b6cb36195": "Connect your computers automatically",
-  "6cb17a1c40971f28": "Sign in with your Portal account to reach your machines from anywhere. No QR codes, Tailscale, or network setup required.",
   "5883004554464d02": "Fechar ambientes",
   "83a931e05f64c696": ["Vincular várias máquinas a ", ["environment"], "…"],
   "613383a88d730855": "Vincular vários ambientes",
@@ -11236,7 +11144,6 @@
   "db1e3734340dd332": "Não foi possível salvar a permissão de roteamento de pull requests",
   "f7b7925a1f069786": "Tente novamente antes de sair desta tela.",
   "126e9cbfa92cec84": "Escolha os ambientes em que você confia para compartilhar dados de PRs e usar o acesso ao controle de versão uns dos outros. Ative nos dois ambientes. Isso vale só para este cliente.",
-  "6709f3d2bb833134": "Reconectando",
   "98ea6718b81be04d": ["As permissões de ", ["environment"], " mudaram"],
   "84e3d9146dd3e79f": "Esta conexão ainda usa as permissões antigas, então algumas ações podem não estar mais disponíveis. Pareie novamente usando um novo link com as permissões de que você precisa.",
   "c3aeaa45820bf6e8": "Entendi",
@@ -11375,8 +11282,6 @@
   "002002033d8524aa": ["“", ["title"], "” será removido."],
   "1abf6226cbbaa6cb": "Descartar",
   "12a912f709be37d3": "Não foi possível remover a tarefa pendente.",
-  "ec7b0cdfbad3781b": "Pesquisas recentes",
-  "864ca44018ff0359": "Limpar histórico de pesquisa",
   "6a66deb361123960": "Publicando comentário",
   "75a44bdd14d5f8f2": "Comentar",
   "77a81425efc4d055": "Visibilidade do comentário",
@@ -11425,7 +11330,6 @@
   "916ef61df1b2381a": "Tentar carregar mais issues novamente",
   "ceb3277ddbff1866": "Carregar mais issues",
   "c0a2d58ea50122a3": "O rastreador recusou.",
-  "da2c47db1e4dca11": "Open canvas",
   "f101ed3586e8039c": "Fechar paleta de comandos",
   "fc080539514cc277": "Pesquisar comandos, projetos e threads",
   "dbc0288da29ce1d4": "Pesquisando mensagens…",
@@ -11984,25 +11888,6 @@
   "e53efea34895f488": "Atualização pronta",
   "e0f68c2e11d6a0a1": "Reiniciando…",
   "18040c4f55f3b533": "Versão",
-  "6c5a37a2f53b9c67": "Portal Connect",
-  "cbb7c6cb5ec77ff7": "Portal Account",
-  "cdfc381d0fb136c2": "Sign out of Portal?",
-  "63e5d36730582948": "You will need to sign in again to connect to your Portal Connect machines and receive push notifications.",
-  "fdd4af356cbb40e8": ["Connected · ", ["count"], " linked"],
-  "0e78d8ea367e1f8b": "Pending invites",
-  "b3b64259d6648e1d": "Decline",
-  "a15041b8f737f1c4": "Accept",
-  "e7124637c280d786": "Pending thread invites",
-  "e6c9d5151e59c567": ["Shared by ", ["owner"], " · ", ["role"]],
-  "7e11663d5385e332": "Shared threads",
-  "4007c79b67e5e273": [["owner"], " · ", ["role"]],
-  "edf4a2cc43c5f2d4": "Portal Connect & machines",
-  "e5a925df93f396ee": [["owned"], " owned · ", ["shared"], " shared"],
-  "f5e24ad59a996e92": "Require approval for shares",
-  "4572464e1e68bd08": "Hold incoming shared machines as invites until you accept",
-  "95e7c40fd9165a4d": "Notifications & this device",
-  "4b3c89a80bc0dc6d": "Account & sign-in methods",
-  "cda76d4dedfa33f6": "No machines linked to Portal Connect yet",
   "89607fc089432360": ["Limpar o cache de ", ["environment"], "?"],
   "439396cf73bd66d6": "Isso remove as threads offline, os metadados do servidor e os branches em cache deste ambiente. A conexão salva e as credenciais permanecem intactas.",
   "8c213eeb0e2cd68e": "Limpar cache",
@@ -12134,8 +12019,6 @@
     " na página de login."
   ],
   "b10ae6065e6c2f3f": "Indisponível nesta plataforma",
-  "b1257c4313e367ac": [["name"], ", Portal Account"],
-  "90970eb458815571": ["Portal Connect · ", ["count"], " linked"],
   "2c4a1f91841daf05": "Uma thread, mesma conversa",
   "f6073c3a3b8a7b7a": "Uma thread, sessão nova",
   "767c5d67fe1a1da5": [["label"], ", ", ["value"]],
@@ -12198,10 +12081,7 @@
     " e não podem ser alteradas aqui."
   ],
   "ce2136b36f87b655": "Conecte este ambiente para alterar as configurações dele.",
-  "21a55baa48b25330": "Estação de trabalho",
-  "a5a2854d7f3271de": "Aleatório",
-  "5ad5aa4104cfe16f": "Vários ambientes",
-  "0d53796ea75b937d": "Um ambiente",
+  "982f001ae8ae0e6c": "Adicionar fluxos de trabalho dinâmicos ao app móvel",
   "1b3952af39e1aec8": "Disposição",
   "68e78f511158f38e": "Toque e segure um item para arrastá-lo para outra linha, ou para Oculto para escondê-lo. Toque no título, Branch ou Ambiente para mudar como ele aparece. O status de uma thread, como Trabalhando ou Pronta, aparece no lugar do tempo. Com o tempo oculto, o status fica no fim da linha de cima.",
   "6229a06c98d4204f": "Mesma altura",
@@ -12293,20 +12173,6 @@
   "fd51ab16d2e59566": "comandos edições pesquisas",
   "e80fbd234b8cb902": "registro de trabalho",
   "3f9292c8eec80d91": "só respostas finais",
-  "3e329da54aafd2e2": "personalizar",
-  "0e1cd5ee92d5ed0c": "layout",
-  "35434155d8f79898": "barra lateral",
-  "632bb9aa6f51568a": "cartão",
-  "67a361bd7daa857e": "branch",
-  "b3fbb70881591bcc": "nome do projeto",
-  "e4a4479ddf39a081": "ambiente",
-  "49e19ccac406b144": "máquina",
-  "9bc8966d1eed635d": "pull request",
-  "58482cb7c4347e82": "issues",
-  "951f03c1893551ea": "provedor",
-  "b11b50911cfd025d": "agentes",
-  "517bce632fda3004": "subagentes",
-  "543dbea675886ae9": "ocultar",
   "6bf89f76f3c14957": "abas",
   "7dfe676a6cb0b4da": "reordenar",
   "de082c52595ec918": "ocultar abas",
@@ -12807,7 +12673,6 @@
   "c37f986818531665": "Editar mensagem pendente",
   "de5331276861cb54": "Copiar mensagem",
   "afe99176d9110617": "Criar fork a partir desta resposta",
-  "6742616f8bdf1698": ["Fork de ", ["title"]],
   "5280dada1f877583": "Compartilhar resposta",
   "da64789fe051c23a": "Arquivo",
   "bd1803359fc85c16": "Não foi possível abrir o anexo.",
@@ -12840,72 +12705,15 @@
   "7635dd64bbbe10ec": "Abrir automação",
   "36e611becc48c0fc": "Nenhum script do projeto",
   "e4cc0c9d2dab4b7a": "Este projeto ainda não tem scripts salvos",
-  "ff8162706cbcd744": "Stop all guest sharing?",
-  "89f49357fdab9eee": "All guests lose access and every link stops working.",
-  "90a9287acbfc9f3c": "Stop all",
-  "cefb0cc84a29729c": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " guests active"]
-      }
-    ]
-  ],
-  "d1bf58e8bbb9e326": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " guest links active"]
-      }
-    ]
-  ],
-  "86a99c2fdac34df7": "Manage",
   "ff14af278ec777a8": ["Dispensar a mensagem de ", ["guestName"]],
   "8f08cbfce09b2162": ["Enviar a mensagem de ", ["guestName"]],
-  "8c9ee3c3ce41ce2d": "Could not update sharing",
   "fc276e57fc0e5c99": "Não foi possível compartilhar o link",
   "3e1fb0fa426dd629": "Copie o link em vez disso.",
-  "5c75f611e829b63f": "Create another link",
-  "05aa590a90e198d9": "Checking active links…",
-  "e5e13b96bd3ed1bd": "Add guest link",
-  "7b26b159d0160d74": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Active link (", ["count"], ")"],
-        "other": ["Active links (", ["count"], ")"]
-      }
-    ]
-  ],
-  "d01ea0d7c232e91c": "Reusable link",
-  "dda8345fc9abc81c": "Single-use link",
-  "08575e4ec85c7a4a": "Waiting for guest to join",
-  "806ecb4ce37bc55f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " guest joined"],
-        "other": [["count"], " guests joined"]
-      }
-    ]
-  ],
-  "c3634a39f8c033a6": "Revoke",
-  "d4adb9175c806f33": "Anyone with this link can join with their own name. Expires in 24 hours.",
   "c0a91279ab9b7a3e": "Envie para uma pessoa. O link só pode ser usado uma vez e expira em 24 horas.",
-  "d79fdaa159ff8256": "Guests see the full thread, subagents, and canvases in read-only mode. Each message they send waits for your approval.",
-  "c8c74b35b3a5a70f": "Single-use",
-  "7fab6207eb034826": "Reusable",
-  "89309799df54acec": "Multiple people can join from the same link. Expires in 24 hours.",
-  "bd3e8ee785b40836": "Works once for one person and expires in 24 hours.",
   "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
   "a87c05459518cd4a": "Ainda há uma mensagem aguardando envio neste dispositivo. Envie ou descarte-a primeiro.",
   "7fa8a4d836b4d075": "Esta máquina não tem máquinas vinculadas. Vincule uma em Configurações no desktop ou na web.",
   "195408eb265c7db4": "Fechar arquivos",
-  "e24e37b097fc521a": ["Abrir no ", ["editor"]],
   "895fa5806e9d7771": ["Áudio · ", ["size"]],
   "b25c8e5689b78802": "Áudio",
   "86fd51626c947328": "Pausar áudio",
@@ -13080,9 +12888,6 @@
   "fcbb0fb807f28ffe": "Mostrar conta do provedor",
   "ee1504893044fff8": "Maximizar thread",
   "97ef817cf428fd96": "Fechar thread",
-  "a7c7e020c4e22e3b": "Configurando",
-  "a64bf8a49e0b84ca": "Trabalhando",
-  "9842880493c5d4b3": "Aguardando",
   "d6b473a058bd2034": [
     [
       "count",
@@ -13121,16 +12926,6 @@
   "09c38219cc596953": "Expande as threads concluídas.",
   "e7de49df44a55333": "Descartar",
   "4eee0e126aaba815": "Dispensar notificação de despertar",
-  "9d9449dceadb1b2c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Mostrar mais ", ["count"]],
-        "other": ["Mostrar mais ", ["count"]]
-      }
-    ]
-  ],
   "2901319785f41e37": ["Descartar ", ["title"]],
   "6ca37631ec036fbf": "Abre o rascunho no editor de nova tarefa. Deslize para a esquerda para descartar.",
   "2e185af8a72e4ed3": "Envia quando o ambiente se reconectar. Abre a tarefa para edição. Deslize para a esquerda para excluir.",
@@ -13715,5 +13510,577 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "206e7ded56e57bd0": "Salvo em Fotos",
+  "3ddbe29369a0f958": "O vídeo é grande demais para compartilhar como arquivo",
+  "83eb023509d8d7e6": "Vídeos com mais de 50 MB não podem ser compartilhados diretamente. Salve em Fotos ou compartilhe um link temporário (os destinatários precisam conseguir acessar este servidor).",
+  "9c628cb3fde9da73": "Vídeos com mais de 50 MB não podem ser compartilhados diretamente. Salve no dispositivo ou compartilhe um link temporário (os destinatários precisam conseguir acessar este servidor).",
+  "c8e72948aaef7156": "Salvo",
+  "d7607321ec3bd1a8": "Salvar",
+  "5963543c7c6a2c47": "Resposta tátil",
+  "b5db608b982cf547": "Resposta tátil ao transmitir",
+  "83b0225b2d79b155": "Vibrar enquanto as respostas chegam.",
+  "d10ff70f121a7296": "resposta tátil",
+  "b81bb062c27f461b": "resposta tátil ao transmitir",
+  "a1c25237e923958d": "vibração",
+  "0a118e17be80ac33": "vibrar",
+  "f86e7e678621647e": "Não foi possível adicionar a máquina",
+  "8b883c038d6b98a6": "Não foi possível rejeitar a máquina",
+  "c8b8bfa02ce2575d": "Máquinas aguardando entrada",
+  "9a4c4e1a10272353": [
+    "Informado: ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "e126665a344fb619": ["Visto de ", ["observed"]],
+  "ae12614ead202764": ["Solicitado ", ["time"]],
+  "7edc09b5a4d33940": "Adicione-a apenas se a máquina mostrar este código.",
+  "e302302d2510a1fc": "Aguardando a máquina se conectar",
+  "b62ac288a6997417": "A chave desta solicitação não corresponde. Rejeite-a.",
+  "f574e91662aef3a8": "Rejeitar",
+  "01a419e11bbdf6df": "Adicionar máquina",
+  "60b223a4ed49fb07": "A chave desta máquina mudou. Atualize e compare o código novamente.",
+  "93cd1976850fed52": ["O relay rejeitou a solicitação da máquina (", ["reason"], ")."],
+  "2bd26446508bc312": "Esta solicitação de máquina não existe mais.",
+  "c68e969fff89a16e": "Esta solicitação de máquina já foi tratada.",
+  "6fc38d4f0413a5d5": "Há máquinas demais aguardando para este endereço.",
+  "ee5ae0984a30bebf": "O carregamento das solicitações de máquinas expirou.",
+  "d9496b9763a7f3b3": "A adição da máquina expirou.",
+  "54466884913fc9fd": "A rejeição da máquina expirou.",
+  "3fee85a44fb6e14e": "Não foi possível carregar as solicitações de máquinas.",
+  "56aab9a5adf8bd92": "Não foi possível carregar as solicitações de máquinas:",
+  "64d07c90396d11ae": "Não foi possível adicionar a máquina.",
+  "d94081fe7365f85b": "Não foi possível adicionar a máquina:",
+  "a91876ba6f77c9da": "Não foi possível rejeitar a máquina.",
+  "9d4f6d521e23b390": "Não foi possível rejeitar a máquina:",
+  "92ec6fee3f2afee1": "Entre no T3 Connect antes de adicionar ou rejeitar uma máquina.",
+  "53d86c6c1d6bd54c": "Adicione-a apenas se a máquina mostrar este código.",
+  "ed5a32eddd489a9d": "Aguardando a máquina se conectar",
+  "60886391b6fa0380": "A chave desta solicitação não corresponde. Rejeite-a.",
+  "305873990baf4738": "Agrupa as threads da barra lateral em pastas de projeto. As threads fixadas ficam no topo, e Adiadas e Concluídas ficam abaixo das pastas.",
+  "ccc1e5c173b087a2": "Barra lateral sem graça (agrupar por projeto)",
+  "d8869422c5aa73ba": "barra lateral sem graça",
+  "389e6062b31e2e28": "agrupar por projeto",
+  "d9de4536f5f3e2f0": "pastas de projeto",
+  "84efc629c189806a": [["project"], ", precisa de você"],
+  "0b27c2ea7684e0ce": [["project"], ", falhou"],
+  "14f5d6a341385b4b": [["project"], ", pronto"],
+  "330909a8f9f827e3": [["project"], ", trabalhando"],
+  "ef49c6f22f633457": "Fixados",
+  "aeb972e11dbabcdc": "Outros ambientes",
+  "58781dc210c29b9b": "Fixar",
+  "7e5ae6b7615b70f6": "Os ambientes fixados aparecem primeiro nos seletores de ambiente.",
+  "5ad6230195833b32": ["Desafixar ", ["environment"]],
+  "d386d27d93fd803a": ["Fixar ", ["environment"]],
+  "3f48a92617b7e6ce": "Fixados",
+  "f505b62311ba6476": "Outros ambientes",
+  "3b4b7b3a42fdd919": ["Desafixar ", ["title"]],
+  "d026e4c5624bd14c": ["Fixar ", ["title"]],
+  "efe351f7ec99eea8": "Não foi possível ler esta resposta.",
+  "15dd6ee655517763": "Não foi possível retomar a leitura.",
+  "a64fc1719e73c34e": "Ler a partir daqui",
+  "96596a9c1cf43dcc": "Não foi possível ler em voz alta",
+  "728880184d08afe6": [["speed"], "×"],
+  "e8390228d598643b": "Ler em voz alta",
+  "968670dbddfefcad": "Preparando a fala",
+  "945aec5c9eb93728": "Pausar leitura",
+  "a5f0bcfda41e0b8c": "Retomar leitura",
+  "ee5965c6551e270b": "Ir para o trecho atual",
+  "da71f3e542e592d1": "Preparando a leitura",
+  "93efe2d31392f93f": "Pausada",
+  "1651b2b4470b3502": "Lendo em voz alta",
+  "49c5e715b09877f2": ["Velocidade de reprodução: ", ["speed"], "×"],
+  "60170ec8d73e9796": "Velocidade de reprodução",
+  "88e63f144acff25e": "Parar leitura",
+  "912fdb97fe4427d7": "Cancelar geração de voz",
+  "09b131a81b2a523b": "Não foi possível iniciar o login com o OpenRouter. Tente novamente.",
+  "02157f2744ed96c4": "O OpenRouter não aceitou este login. Entre novamente.",
+  "293d38ac52586556": "Não foi possível acessar o OpenRouter. Tente novamente.",
+  "e395a22746810e5d": "Este login do OpenRouter expirou. Entre novamente.",
+  "f4abbd30baa9742f": "O OpenRouter não aceitou este código. Entre novamente.",
+  "3b93e2367d454a12": "Código do OpenRouter",
+  "f7fb3d2fbe739eec": "Concluir",
+  "efe494823426a7f9": "Entrar novamente",
+  "fa06965dfd9ea0d0": "Entrar com o OpenRouter",
+  "afbadb4e8f9cf280": "Conclua o login no OpenRouter e depois volte aqui.",
+  "394673f8222519ae": "ou cole uma chave de API",
+  "e26f668651d90a25": "Não foi possível carregar os modelos de voz. Verifique a conexão do ambiente e a configuração do servidor de voz.",
+  "d36051f565e7adbe": "Não foi possível baixar o modelo. Verifique a conexão e o espaço em disco do ambiente.",
+  "0a75e07822f0a9dc": "Não foi possível alterar o modelo. Tente novamente.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " não tem uma chave de API da ",
+    ["company"],
+    ". Adicione uma em Chave de API de voz."
+  ],
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " não tem uma chave de API da ",
+    ["company"],
+    ". Peça a um administrador desse ambiente para adicionar uma."
+  ],
+  "06b1ecea7b15828d": ["Ler respostas em voz alta com ", ["name"], "?"],
+  "df21c22cb39ef294": [
+    "As respostas que você reproduz são enviadas para a ",
+    ["company"],
+    " por meio de ",
+    ["environment"],
+    ", que cobra da chave de API dele. A chave é compartilhada com o ditado."
+  ],
+  "2c4482a559531ded": "Não foi possível remover a chave de API.",
+  "086ef2384b10a2f5": "Provedores hospedados recebem o texto pelo ambiente selecionado, usam cobrança por API e compartilham chaves com o ditado. Um modelo local é executado nesse ambiente. A reprodução para quando você sai da conversa.",
+  "261386581f512a13": "Provedor de voz",
+  "38a217dd7e45602f": "Ambiente indisponível",
+  "dae732e30148d98c": "Desativado",
+  "16686b85fec51704": "Vozes do sistema",
+  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
+  "53e6bb4bce806746": "ambiente indisponível",
+  "b4ce3aedbbaf7da7": "Modelo",
+  "0bd010593ad7eac7": "Escolha um modelo",
+  "19e2a9ff13a49122": "Voz",
+  "3a00471c7a24c9ca": "Padrão",
+  "b971c34c2a6001c1": "Velocidade",
+  "ba2f91d150210d07": "Reprodução em segundo plano",
+  "06159fe223ae0433": "Pular blocos de código",
+  "95be9183d2878d55": "Parar prévia",
+  "92d17671e6a4dff8": "Reproduzir prévia",
+  "184c28e16922152d": "Este é o T3 Code. A resposta do seu agente está pronta para ser lida em voz alta.",
+  "8ed56457c94b3078": "É executado no ambiente selecionado, então as respostas são lidas sem sair dele.",
+  "635dac88b4f0e978": ["Cancelar o download de ", ["name"]],
+  "f3df412f1662e110": [["percent"], "% baixado"],
+  "693ea2b78c273b2a": "Instalado",
+  "71c234bec79ffadf": "Sincronização de palavras",
+  "3c7e71927fd34fac": "Acompanha exatamente cada palavra falada e começa a ler bem na palavra que você escolher. Sem ela, o destaque é estimado. O modelo é apenas para uso não comercial.",
+  "6824eba4ad58e35a": "Cancelar o download da sincronização de palavras",
+  "6914a3bab90407f8": "Excluir o modelo de sincronização de palavras",
+  "b505803356e13d70": "Baixar o modelo de sincronização de palavras",
+  "c35628263e6e2ba7": "Chave de API de voz",
+  "c44bc64b55144f60": "Deixe em branco para continuar usando a chave já salva para o ditado.",
+  "1aa522c85e766100": "Chave de API de leitura em voz alta",
+  "c15ce71d3ff93003": "Não foi possível salvar a chave de API.",
+  "0f1e41a02b11074e": "Remover chave de API compartilhada",
+  "822380c2ff0a8309": ["Remover a chave da ", ["company"], "?"],
+  "2f23198e53411826": [
+    "Todos que usam ",
+    ["company"],
+    " para ditado ou leitura em voz alta em ",
+    ["environment"],
+    " perderão o acesso."
+  ],
+  "3676d2dcea905d5c": "Em um ambiente",
+  "b41f90384de12038": ["Nuvem via ", ["environment"]],
+  "5022f68899d7f68b": "Pesquisar modelos de voz",
+  "191adbb054026bc0": "Voz de leitura em voz alta",
+  "95392c8b9041ca83": "Voz padrão",
+  "97f5396b2104de65": "Pesquisar vozes",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Mostrar a voz",
+        "other": ["Mostrar todas as ", ["count"], " vozes"]
+      }
+    ]
+  ],
+  "172bd168010e1783": "Nenhum modelo de voz corresponde.",
+  "15cf1e5f6faf65ee": "Nenhuma voz corresponde.",
+  "2a2fa55f8a6965af": "Objetivo",
+  "a49ef781dc54ea85": "Copiar objetivo",
+  "8a4854e7c82b6069": "Mostra o objetivo e o uso",
+  "48be2e3b88eaa9d1": "Selecionar",
+  "eef86042b35e9374": "Selecionar threads",
+  "e881e0167d419c25": [["title"], " (selecionado)"],
+  "d94129ffe0e9924e": [["title"], " (não selecionado)"],
+  "4155b76a259950e4": ["Concluir (", ["count"], ")"],
+  "6b3182e820b112bf": ["Reabrir (", ["count"], ")"],
+  "9880288bddc83b5a": ["Arquivar (", ["count"], ")"],
+  "09c559484f1464e3": ["Adiar (", ["count"], ")"],
+  "28fac855eaafbc19": ["Despertar (", ["count"], ")"],
+  "cf2eb95127c7b368": ["Fixar (", ["count"], ")"],
+  "b94750dcbef2bb4d": ["Desafixar (", ["count"], ")"],
+  "d5c00487eb087c4c": ["Gerar títulos novamente (", ["count"], ")"],
+  "d16419640330f989": "Gerar títulos novamente",
+  "0dd9c50df357f591": ["Marcar como não lida (", ["count"], ")"],
+  "fc5b2a4b55f5fcc0": ["Excluir (", ["count"], ")"],
+  "8738fbeb3a1cf5db": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " selecionada"],
+        "other": [["count"], " selecionadas"]
+      }
+    ]
+  ],
+  "80573729671bc914": "Cancelar seleção",
+  "f47d10ffa0b3695e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível concluir ", ["count"], " thread"],
+        "other": ["Não foi possível concluir ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "039627a71a320b43": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível reabrir ", ["count"], " thread"],
+        "other": ["Não foi possível reabrir ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "0d201fedf15c35be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível adiar ", ["count"], " thread"],
+        "other": ["Não foi possível adiar ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "767a48d6d8f93ee5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível despertar ", ["count"], " thread"],
+        "other": ["Não foi possível despertar ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "589c51f650ba0b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível fixar ", ["count"], " thread"],
+        "other": ["Não foi possível fixar ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "0ed2ab439be022b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível desafixar ", ["count"], " thread"],
+        "other": ["Não foi possível desafixar ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "a7d31a790bc73175": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível gerar ", ["count"], " título novamente"],
+        "other": ["Não foi possível gerar ", ["count"], " títulos novamente"]
+      }
+    ]
+  ],
+  "892bb98d33e1ccf2": "Não foi possível marcar a thread como não lida.",
+  "4c0c891c91aca1dd": "Não foi possível marcar a thread como não lida",
+  "a34a4a636f193311": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível marcar ", ["count"], " thread como não lida"],
+        "other": ["Não foi possível marcar ", ["count"], " threads como não lidas"]
+      }
+    ]
+  ],
+  "34967004640915a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível arquivar ", ["count"], " thread"],
+        "other": ["Não foi possível arquivar ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "67b15904fced4288": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluir ", ["count"], " thread?"],
+        "other": ["Excluir ", ["count"], " threads?"]
+      }
+    ]
+  ],
+  "46d17a7af9b7dd41": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Esta ",
+          ["count"],
+          " thread será excluída permanentemente, incluindo o histórico do terminal."
+        ],
+        "other": [
+          "Estas ",
+          ["count"],
+          " threads serão excluídas permanentemente, incluindo o histórico do terminal."
+        ]
+      }
+    ]
+  ],
+  "5fb8231d1d42c797": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Não foi possível excluir ", ["count"], " thread"],
+        "other": ["Não foi possível excluir ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "2e7823c3a1ea0564": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread concluída"],
+        "other": [["count"], " threads concluídas"]
+      }
+    ]
+  ],
+  "665b0fefb5dad10b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread adiada"],
+        "other": [["count"], " threads adiadas"]
+      }
+    ]
+  ],
+  "30592e2c1fb19357": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread desafixada"],
+        "other": [["count"], " threads desafixadas"]
+      }
+    ]
+  ],
+  "aee6ee218f9a6d73": "Desmarca esta thread.",
+  "7e2ae05570ad9a39": "Seleciona esta thread.",
+  "56ef974c72b05473": "Tirar foto",
+  "b3e9819921187846": "Não foi possível abrir a câmera.",
+  "ee904ce2d9eb12e8": "Não foi possível carregar esta imagem.",
+  "3b4425712658dc07": "Permita que o T3 Code adicione fotos nos Ajustes.",
+  "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
+  "510ef977097164fd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used canvas ", ["count"], " time"],
+        "other": ["Used canvas ", ["count"], " times"]
+      }
+    ]
+  ],
+  "f1b72b8845327336": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use canvas ", ["count"], " time"],
+        "other": ["Tried to use canvas ", ["count"], " times"]
+      }
+    ]
+  ],
+  "6cb52952f8833ec4": "Portal people directory lookup timed out.",
+  "de2409a70eaf8f4a": "Portal person email lookup timed out.",
+  "2ab991173e7a7b08": "Portal account preferences lookup timed out.",
+  "a8489eb3a16fb0fd": "Portal account preferences update timed out.",
+  "383f40ad5b61e00b": "Shared environment invite acceptance timed out.",
+  "e00ea7a1a6857015": "Shared environment invite decline timed out.",
+  "8055d59340b6009f": "Shared thread listing timed out.",
+  "fc929b8e19a163e2": "Shared thread invite acceptance timed out.",
+  "dff4fb22c1eaa4f7": "Shared thread invite decline timed out.",
+  "991c27c06b5664e4": "Could not load Portal people.",
+  "32537ba1e7a8087a": "Could not load Portal people:",
+  "28d6496e74abdf73": "Could not look up that person.",
+  "3a502c65b30cafbf": "Could not look up that person:",
+  "72f3d79568921ce1": "Could not load Portal account preferences.",
+  "cee6ae8e32f10783": "Could not load Portal account preferences:",
+  "f2dd43480bae502e": "Could not update Portal account preferences.",
+  "68f6e33670221e1f": "Could not update Portal account preferences:",
+  "4657dd1f0bb890bf": "Could not accept the shared environment invite.",
+  "21bdb86318865325": "Could not accept the shared environment invite:",
+  "6aca6c0ad7f525a7": "Could not decline the shared environment invite.",
+  "e7d2d02d6a9e9fcb": "Could not decline the shared environment invite:",
+  "869adf70a605656d": "Could not load shared threads.",
+  "052ac19be642b682": "Could not load shared threads:",
+  "3f9a8eef7b05414a": "Could not accept the shared thread invite.",
+  "eff9535c7b2b6c59": "Could not accept the shared thread invite:",
+  "cb59889736a5824d": "Could not decline the shared thread invite.",
+  "f32e7369db344e31": "Could not decline the shared thread invite:",
+  "79dd393a27b7bd02": "Sign in to Portal before looking up people.",
+  "d8412ca5b6d9e39a": "Sign in to Portal before updating account preferences.",
+  "e3d8ac873b102d51": "Sign in to Portal before responding to a shared environment invite.",
+  "76cd90d3da00dc74": "The environment returned an unusable canvas address.",
+  "83767b4cb07d924e": "Could not open canvas",
+  "d573c9ea31c6102f": "Canvas saved",
+  "a9a5304a3de856a9": "Saved to this project's library.",
+  "ab4dde7c1a68708f": "Saved to your library.",
+  "57d80d4fc9836918": "Could not save canvas",
+  "cbf5e68b7a8b0614": "Project library",
+  "a88a5f313dac798f": "Saved",
+  "0dd5ea96a23420db": "Save to my library",
+  "09504bbd348eb023": "Save to project library",
+  "3d06c5c1fd078848": "Canvases",
+  "bad706cb42c1a0c5": "Close canvas",
+  "2c9c78ff43263910": "Switch canvas",
+  "83e11ba8bfa4cb34": "Open or save canvas",
+  "232a89eed29951c4": "Maximize canvas",
+  "ecf569141c1551f4": "Saved library",
+  "7b0f71ef8c88d3af": "No canvases yet",
+  "11f294916da49baa": "Ask the agent to open a canvas, or save one to your library on desktop.",
+  "34de70ccfeec00c3": "Canvas action not sent",
+  "37c0bc095d7745e6": "Canvas functions not enabled",
+  "48618bd174daa1e1": "Open a canvas",
+  "087be4f220cd9c0d": "Enabling…",
+  "4a28b56ab348075e": "Enable",
+  "94c4f3009c5576bc": "read",
+  "edcd2172c0976417": "change",
+  "fd3f18b1c0760708": "This canvas's functions are off",
+  "0f39f88799234a3f": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Open canvas",
+        "other": ["Open ", ["count"], " canvases"]
+      }
+    ]
+  ],
+  "3ca11df518f899db": "View and operate interactive canvases in this thread",
+  "dbfe42827251a8a0": {
+    "t": "Select",
+    "i": 1,
+    "d": {
+      "b": {
+        "singular": "One canvas",
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " canvases"
+        ]
+      },
+      "t": "s"
+    }
+  },
+  "19a154f306b3e55f": "Shared with me",
+  "6a50e27cb6e8b515": ["Shared by ", ["owner"], " · ", ["summary"]],
+  "c61a3427c18302d7": ["Shared by ", ["owner"]],
+  "667b9c14455291c7": "Portal Connect",
+  "3a7a00235a3f4da9": "All linked computers are already connected.",
+  "4d71ddff3fbe1177": "No linked computers yet. Open Portal on your Mac or PC, sign in, and turn on Portal Connect in Settings → Sharing & access.",
+  "049b5893987d8769": "Direct pairing (LAN, Tailscale, or QR)",
+  "89e0adef81638704": "Connect directly over local Wi-Fi or Tailscale instead of Portal Connect.",
+  "df9687f266ce81bd": "Scan the QR code from desktop Settings → Sharing & access",
+  "208af6b7e30ef91a": "Sign in to Portal",
+  "c2992c0f1e85b4c6": "Direct pairing (LAN, Tailscale, or QR)",
+  "32cbbfb82cd048b2": "Or enter address manually",
+  "27b770d3402abfa2": "Advanced",
+  "528a802b6cb36195": "Connect your computers automatically",
+  "6cb17a1c40971f28": "Sign in with your Portal account to reach your machines from anywhere. No QR codes, Tailscale, or network setup required.",
+  "da2c47db1e4dca11": "Open canvas",
+  "6c5a37a2f53b9c67": "Portal Connect",
+  "cbb7c6cb5ec77ff7": "Portal Account",
+  "cdfc381d0fb136c2": "Sign out of Portal?",
+  "63e5d36730582948": "You will need to sign in again to connect to your Portal Connect machines and receive push notifications.",
+  "fdd4af356cbb40e8": ["Connected · ", ["count"], " linked"],
+  "0e78d8ea367e1f8b": "Pending invites",
+  "b3b64259d6648e1d": "Decline",
+  "a15041b8f737f1c4": "Accept",
+  "e7124637c280d786": "Pending thread invites",
+  "e6c9d5151e59c567": ["Shared by ", ["owner"], " · ", ["role"]],
+  "7e11663d5385e332": "Shared threads",
+  "4007c79b67e5e273": [["owner"], " · ", ["role"]],
+  "edf4a2cc43c5f2d4": "Portal Connect & machines",
+  "e5a925df93f396ee": [["owned"], " owned · ", ["shared"], " shared"],
+  "f5e24ad59a996e92": "Require approval for shares",
+  "4572464e1e68bd08": "Hold incoming shared machines as invites until you accept",
+  "95e7c40fd9165a4d": "Notifications & this device",
+  "4b3c89a80bc0dc6d": "Account & sign-in methods",
+  "cda76d4dedfa33f6": "No machines linked to Portal Connect yet",
+  "b1257c4313e367ac": [["name"], ", Portal Account"],
+  "90970eb458815571": ["Portal Connect · ", ["count"], " linked"],
+  "ff8162706cbcd744": "Stop all guest sharing?",
+  "89f49357fdab9eee": "All guests lose access and every link stops working.",
+  "90a9287acbfc9f3c": "Stop all",
+  "cefb0cc84a29729c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guests active"]
+      }
+    ]
+  ],
+  "d1bf58e8bbb9e326": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " guest links active"]
+      }
+    ]
+  ],
+  "86a99c2fdac34df7": "Manage",
+  "8c9ee3c3ce41ce2d": "Could not update sharing",
+  "5c75f611e829b63f": "Create another link",
+  "05aa590a90e198d9": "Checking active links…",
+  "e5e13b96bd3ed1bd": "Add guest link",
+  "7b26b159d0160d74": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Active link (", ["count"], ")"],
+        "other": ["Active links (", ["count"], ")"]
+      }
+    ]
+  ],
+  "d01ea0d7c232e91c": "Reusable link",
+  "dda8345fc9abc81c": "Single-use link",
+  "08575e4ec85c7a4a": "Waiting for guest to join",
+  "806ecb4ce37bc55f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " guest joined"],
+        "other": [["count"], " guests joined"]
+      }
+    ]
+  ],
+  "c3634a39f8c033a6": "Revoke",
+  "d4adb9175c806f33": "Anyone with this link can join with their own name. Expires in 24 hours.",
+  "d79fdaa159ff8256": "Guests see the full thread, subagents, and canvases in read-only mode. Each message they send waits for your approval.",
+  "c8c74b35b3a5a70f": "Single-use",
+  "7fab6207eb034826": "Reusable",
+  "89309799df54acec": "Multiple people can join from the same link. Expires in 24 hours.",
+  "bd3e8ee785b40836": "Works once for one person and expires in 24 hours."
 }

@@ -6,6 +6,8 @@ import * as NodeUtil from "node:util";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -155,7 +157,7 @@ const runCommand = Effect.fn("portalIos.runCommand")(function* (options: {
         }
         return "";
       }
-      const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
+      const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
         Stream.runCollect(stream).pipe(
           Effect.map((chunks) => Buffer.concat(Array.from(chunks)).toString("utf8")),
           Effect.orElseSucceed(() => ""),
@@ -231,13 +233,13 @@ const releasePortalIosCommand = Command.make(
       });
     }
 
-    const now = new Date();
+    const nowParts = DateTime.toPartsUtc(yield* DateTime.now);
     const defaultBuildNumber = [
-      now.getUTCFullYear(),
-      String(now.getUTCMonth() + 1).padStart(2, "0"),
-      String(now.getUTCDate()).padStart(2, "0"),
-      String(now.getUTCHours()).padStart(2, "0"),
-      String(now.getUTCMinutes()).padStart(2, "0"),
+      nowParts.year,
+      String(nowParts.month).padStart(2, "0"),
+      String(nowParts.day).padStart(2, "0"),
+      String(nowParts.hour).padStart(2, "0"),
+      String(nowParts.minute).padStart(2, "0"),
     ].join("");
     const buildNumber = Option.getOrElse(args.buildNumber, () => defaultBuildNumber).trim();
     if (!BUILD_NUMBER_PATTERN.test(buildNumber)) {
@@ -327,10 +329,14 @@ const releasePortalIosCommand = Command.make(
       "-authenticationKeyIssuerID",
       signing.appleApiIssuer,
     ];
+    const currentPath = yield* Config.String("PATH").pipe(
+      Config.withDefault(""),
+      Effect.orElseSucceed(() => ""),
+    );
     // Prepend /usr/bin so Xcode's /usr/bin/rsync -E does not invoke Homebrew GNU rsync as its server.
     const xcodeExportEnv: Record<string, string> = {
       ...buildEnv,
-      PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${process.env.PATH ?? ""}`,
+      PATH: `/usr/bin:/bin:/usr/sbin:/sbin:${currentPath}`,
     };
 
     yield* Effect.logInfo(`[portal-ios] Archiving Portal.xcworkspace -> ${archivePath}...`);

@@ -9,6 +9,7 @@ import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
+import { reconcilePortalMigrationCollision } from "./reconcilePortalMigrationCollision.ts";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
@@ -142,8 +143,10 @@ import Migration0128 from "./Migrations/128_RunRestartContinuationIndex.ts";
 import Migration0129 from "./Migrations/129_PendingSettleScripts.ts";
 import Migration0130 from "./Migrations/130_CleanMessageSearchIndex.ts";
 import Migration0131 from "./Migrations/131_WorkflowRunResultPreviews.ts";
-import Migration0132 from "./Migrations/132_EnvironmentGrantsAndAuditLog.ts";
-import Migration0133 from "./Migrations/133_ThreadUserShares.ts";
+import Migration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
+import Migration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
+import Migration0134 from "./Migrations/134_EnvironmentGrantsAndAuditLog.ts";
+import Migration0135 from "./Migrations/135_ThreadUserShares.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -278,8 +281,10 @@ const migrationEntries = [
   [129, "PendingSettleScripts", Migration0129],
   [130, "CleanMessageSearchIndex", Migration0130],
   [131, "WorkflowRunResultPreviews", Migration0131],
-  [132, "EnvironmentGrantsAndAuditLog", Migration0132],
-  [133, "ThreadUserShares", Migration0133],
+  [132, "DropCommandReceiptSequenceIndex", Migration0132],
+  [133, "StripStoredToolOutputImageBytes", Migration0133],
+  [134, "EnvironmentGrantsAndAuditLog", Migration0134],
+  [135, "ThreadUserShares", Migration0135],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -347,14 +352,23 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
   if (tables.length === 0) return true;
-  const rows = yield* sql<{ readonly latestId: number | null; readonly previewRows: number }>`
+  const rows = yield* sql<{
+    readonly latestId: number | null;
+    readonly previewRows: number;
+    readonly portalCollisionRows: number;
+  }>`
     SELECT
       MAX(migration_id) AS latestId,
-      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows
+      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows,
+      SUM(name = 'EnvironmentGrantsAndAuditLog' AND migration_id = 132) AS portalCollisionRows
     FROM effect_sql_migrations
   `;
   const row = rows[0];
-  return (row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0;
+  return (
+    (row?.latestId ?? 0) < latestMigrationId ||
+    (row?.previewRows ?? 0) > 0 ||
+    (row?.portalCollisionRows ?? 0) > 0
+  );
 });
 
 const run = Migrator.make({});
@@ -374,6 +388,9 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
   // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
   const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
+  const includesPortalCollision = toMigrationInclusive === undefined || toMigrationInclusive >= 132;
+  const portalCollisionMigrations =
+    includesPortalCollision && hasPending ? yield* reconcilePortalMigrationCollision() : [];
   if (includesV2) {
     yield* assertV2MigrationsCanRun(toMigrationInclusive);
   }
@@ -394,7 +411,10 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   );
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
-  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+  const executedMigrations: Array<readonly [id: number, name: string]> = [
+    ...previewMigrations,
+    ...portalCollisionMigrations,
+  ];
   yield* Effect.gen(function* () {
     for (const [index, [id, name]] of pending.entries()) {
       if (Option.isSome(progress)) {

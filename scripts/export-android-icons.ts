@@ -74,7 +74,7 @@ const renderForeground = Effect.fn("androidIcons.renderForeground")(function* (
   const glyph = yield* readLayerSource(repositoryRoot, "prod", "portal.svg");
   const glyphSize = Math.round(size * GLYPH_FRACTION);
   const offset = Math.round((size - glyphSize) / 2);
-  const canvas = yield* solidCanvas("foreground", size, "rgba(0,0,0,0)");
+  const canvas = yield* rasterize("foreground", canvasSvg(size, ""), size);
   const png = yield* rasterize("foreground", glyph, glyphSize);
   return yield* composite("foreground", canvas, [{ input: png, left: offset, top: offset }]);
 });

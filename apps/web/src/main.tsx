@@ -30,10 +30,20 @@ const managedAuthShellModule =
       : import("./components/clerk/BrowserManagedAuthShell")
     : null;
 
+const initialRouteLoad = router.load();
+if (isElectron) {
+  // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
+  const chatRoute = router.routesById["/_chat"];
+  const { matchedRoutes } = router.getMatchedRoutes(router.state.location.pathname);
+  if (matchedRoutes.includes(chatRoute)) {
+    void router.loadRouteChunk(chatRoute)?.catch(() => undefined);
+  }
+}
+
 export const startup = Promise.all([
   managedAuthShellModule?.then((module) => module.default) ?? null,
   // Chained so settings have usually hydrated; English resolves without a chunk load.
-  router.load().then(whenLocaleReady),
+  initialRouteLoad.then(whenLocaleReady),
   // The stored theme's colors may still be loading; the splash hands over to a fully painted app.
   whenThemeApplied(),
 ])

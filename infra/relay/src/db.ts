@@ -79,7 +79,8 @@ export const RelayHyperdrive = Effect.gen(function* () {
   const { runtimeRole } = yield* PlanetscaleDatabase;
   const dbConfig = yield* relayDatabaseConfig.pipe(Effect.orDie);
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
-    origin: runtimeRole.origin,
+    // Through PgBouncer: direct connections cap Hyperdrive at Postgres's max_connections (100).
+    origin: runtimeRole.pooledOrigin,
     caching: {
       disabled: true,
     },

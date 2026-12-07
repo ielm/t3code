@@ -17,6 +17,8 @@ import {
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
 
+import Migration0134 from "./Migrations/134_EnvironmentGrantsAndAuditLog.ts";
+import Migration0135 from "./Migrations/135_ThreadUserShares.ts";
 import { migrationManifest, runMigrations } from "./Migrations.ts";
 
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
@@ -143,6 +145,119 @@ describe("runMigrations", () => {
 
       assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 131 });
+      const data = "iVBORw0KGgo".padEnd(4096, "A");
+      const payload = {
+        id: "item-read",
+        threadId: "thread-1",
+        type: "dynamic_tool",
+        status: "completed",
+        toolName: "Read",
+        viewedImagePath: "/repo/shot.png",
+        input: { file_path: "/repo/shot.png" },
+        output: {
+          content: [{ type: "image", source: { type: "base64", data, media_type: "image/png" } }],
+          structuredContent: { type: "image", file: { type: "image/png", sizeBytes: 3072 } },
+        },
+      };
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+        )
+        VALUES (
+          'item-read', 'thread-1', 1, 'dynamic_tool', 'completed',
+          '2026-12-01T00:00:00.000Z', ${JSON.stringify(payload)}
+        )
+      `;
+      yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at,
+          command_id, causation_event_id, correlation_id, actor_kind, payload_json, metadata_json,
+          application_event_version
+        )
+        VALUES (
+          'event-read', 'thread', 'thread-1', 0, 'turn-item.updated', '2026-12-01T00:00:00.000Z',
+          NULL, NULL, NULL, 'provider', ${JSON.stringify(payload)}, '{}', 2
+        )
+      `;
+
+      yield* runMigrations();
+
+      const [row] = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json FROM orchestration_v2_projection_turn_items
+        WHERE turn_item_id = 'item-read'
+      `;
+      const source = JSON.parse(row!.payload_json).output.content[0].source;
+      assert.isUndefined(source.data);
+      assert.strictEqual(source.sizeBytes, 3072);
+      const [event] = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json FROM orchestration_events WHERE event_id = 'event-read'
+      `;
+      assert.deepStrictEqual(JSON.parse(event!.payload_json), JSON.parse(row!.payload_json));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
+  it.effect(
+    "reconciles a Portal v0.1.13010 ledger (132/133 collision) without losing grant or share data",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 131 });
+        yield* Migration0134;
+        yield* Migration0135;
+        yield* sql`
+          INSERT INTO effect_sql_migrations (migration_id, name) VALUES
+            (132, 'EnvironmentGrantsAndAuditLog'),
+            (133, 'ThreadUserShares')
+        `;
+        yield* sql`
+          INSERT INTO auth_environment_grants (
+            grant_id, grantee_user_id, grantee_email, grantee_display_name, grantee_avatar_url,
+            preset, scopes_json, runtime_mode_ceiling, expires_at, revoked_at, created_at, updated_at
+          ) VALUES (
+            'grant-1', 'user-1', 'andres@neumannlabs.ai', 'Andres Leon', NULL,
+            'collaborator', '["orchestration:read"]', 'auto', NULL, NULL,
+            '2026-12-06T00:00:00.000Z', '2026-12-06T00:00:00.000Z'
+          )
+        `;
+        yield* sql`
+          INSERT INTO auth_thread_shares (
+            share_id, thread_id, grantee_user_id, grantee_email, grantee_display_name,
+            grantee_avatar_url, preset, capabilities_json, expires_at, revoked_at, created_at, updated_at
+          ) VALUES (
+            'share-1', 'thread-1', 'user-1', 'andres@neumannlabs.ai', 'Andres Leon',
+            NULL, 'collaborator', '{"canSend":true}', NULL, NULL,
+            '2026-12-06T00:00:00.000Z', '2026-12-06T00:00:00.000Z'
+          )
+        `;
+
+        const executed = yield* runMigrations();
+        assert.deepStrictEqual(executed, [
+          [132, "DropCommandReceiptSequenceIndex"],
+          [133, "StripStoredToolOutputImageBytes"],
+        ]);
+        assert.deepStrictEqual(yield* history, migrationManifest);
+        const droppedIndex = yield* sql`
+          SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_orch_command_receipts_sequence'
+        `;
+        assert.strictEqual(droppedIndex.length, 0);
+        const grants = yield* sql<{ readonly grant_id: string }>`
+          SELECT grant_id FROM auth_environment_grants
+        `;
+        const shares = yield* sql<{ readonly share_id: string }>`
+          SELECT share_id FROM auth_thread_shares
+        `;
+        assert.deepStrictEqual(grants, [{ grant_id: "grant-1" }]);
+        assert.deepStrictEqual(shares, [{ share_id: "share-1" }]);
+
+        yield* sql`PRAGMA query_only = ON`;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 });
 

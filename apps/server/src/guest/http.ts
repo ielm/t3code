@@ -229,11 +229,22 @@ const streamRoute = HttpRouter.add(
   "GET",
   `${GUEST_ROUTE_PREFIX}/stream`,
   Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
+    const compactTurnItems = params.get("compactTurnItems") === "1";
+    const dedupeBodies = params.get("dedupeBodies") === "1";
+    const compactIds = params.get("compactIds") === "1";
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.stream(yield* sessionToken, yield* targetThreadParam).pipe(
-      Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-    );
+    return yield* guestShares
+      .stream(yield* sessionToken, yield* targetThreadParam, {
+        compactTurnItems,
+        dedupeBodies,
+        compactIds,
+      })
+      .pipe(
+        Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
+        Effect.catchTags({ GuestShareAccessError: errorResponse }),
+      );
   }),
 );
 
@@ -296,12 +307,14 @@ const historyRoute = HttpRouter.add(
   GUEST_HISTORY_ROUTE,
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const cursor = queryParam(request, "cursor");
+    const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
+    const cursor = params.get("cursor");
     if (!cursor) return yield* badRequest;
+    const compactIds = params.get("compactIds") === "1";
     const guestShares = yield* GuestShareService;
     return yield* guestShares.history(yield* sessionToken, cursor, yield* targetThreadParam).pipe(
       Effect.flatMap((page) =>
-        encodeHistoryPage(page).pipe(
+        encodeHistoryPage(compactIds ? { ...page, idTable: true as const } : page).pipe(
           Effect.mapError(() => new GuestShareAccessError({ reason: "unavailable" })),
         ),
       ),

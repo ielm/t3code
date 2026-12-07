@@ -236,7 +236,7 @@ export const guestStreamUrl = (shareId: string, threadId?: ThreadId) =>
   `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}${threadQuerySuffix(threadId)}`;
 
 export const guestHistoryUrl = (shareId: string, cursor: string, threadId?: ThreadId) =>
-  `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}${threadQuerySuffix(threadId)}`;
+  `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}&compactIds=1${threadQuerySuffix(threadId)}`;
 
 /** Where the guest page loads a file of the shared thread or of a waiting message. */
 export const guestAttachmentUrl = (shareId: string, attachmentId: string, threadId?: ThreadId) =>
